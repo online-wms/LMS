@@ -10,6 +10,7 @@ import { openDatabase, passwordHash, passwordMatches, RequestError, sites } from
 const root = fileURLToPath(new URL('../dist-online/', import.meta.url));
 const secure = process.env.LMS_INSECURE_LOCAL_ONLY !== '1';
 const host = secure ? process.env.LMS_HOST || '127.0.0.1' : '127.0.0.1';
+const publicPort = Number(process.env.LMS_PUBLIC_PORT || 0);
 const cookieName = secure ? '__Host-lms_session' : 'lms_session';
 const sessionSeconds = 8 * 60 * 60;
 const { db, transaction, audit, readState, saveState } = openDatabase(
@@ -92,6 +93,9 @@ async function api(req, res, route) {
     if (!validUsername(username) || typeof password !== 'string' || password.length > 256) throw new RequestError(401, 'Invalid username or password.');
     throttle(req, username);
     const account = db.prepare('SELECT * FROM accounts WHERE username = ?').get(username);
+    if (req.socket.localPort === publicPort && account?.role === 'admin' && account.must_change) {
+      throw new RequestError(403, 'Finish initial Admin setup on the server before signing in here.');
+    }
     if (!passwordMatches(password, account?.password || dummyHash) || !account) throw new RequestError(401, 'Invalid username or password.');
     attempts.delete('account:' + username.toLowerCase());
     const token = transaction(() => {
@@ -179,7 +183,7 @@ function confirmSession(binding) {
 }
 
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const server = createServer(async (req, res) => {
+async function handleRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -203,8 +207,15 @@ const server = createServer(async (req, res) => {
     if (!(error instanceof RequestError)) console.error(error);
     if (!res.headersSent) json(res, error.status || 500, { error: error.status ? error.message : 'LMS could not complete the request.' });
   }
-});
+}
 
+const server = createServer(handleRequest);
 server.listen(Number(process.env.PORT || 3000), host, () => {
   console.log(`LMS listening on port ${server.address().port}`);
 });
+
+// The public tunnel has a dedicated loopback listener. Client headers cannot select the private route.
+if (publicPort) {
+  if (!secure) throw new Error('The public listener requires secure session cookies.');
+  createServer(handleRequest).listen(publicPort, '127.0.0.1');
+}
