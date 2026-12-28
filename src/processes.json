@@ -1,0 +1,98 @@
+[
+  [
+    "IB",
+    "Trailer Offload",
+    "Trailer",
+    0.5
+  ],
+  [
+    "IB",
+    "Receiving / Data Scanning - Vevor",
+    "Container / Trailer",
+    0.2
+  ],
+  [
+    "IB",
+    "Receiving / Data Scanning - DJI",
+    "Pallet",
+    1.3
+  ],
+  [
+    "IB",
+    "Receiving / Data Scanning - Others",
+    "Container / Trailer",
+    0.4
+  ],
+  [
+    "IB",
+    "Putaway - DJI",
+    "Pallet",
+    1.3
+  ],
+  [
+    "IB",
+    "Putaway - Others",
+    "Container / Trailer",
+    0.5
+  ],
+  [
+    "IC",
+    "Consolidation",
+    "Location",
+    10
+  ],
+  [
+    "IC",
+    "Consolidation Check",
+    "Location",
+    30
+  ],
+  [
+    "IC",
+    "Consolidation PS",
+    "Location",
+    6
+  ],
+  [
+    "IC",
+    "Putaway Check",
+    "Location",
+    30
+  ],
+  [
+    "IC",
+    "Inventory Cycle / Physical Count",
+    "Location",
+    20
+  ],
+  [
+    "IC",
+    "Picking PS",
+    "PCS",
+    10
+  ],
+  [
+    "OB",
+    "Picking",
+    "PCS",
+    80
+  ],
+  [
+    "OB",
+    "Labeling",
+    "PCS",
+    120
+  ],
+  [
+    "OB",
+    "Order Verification / Repalletization",
+    "PCS",
+    120
+  ],
+  [
+    "OB",
+    "Shipping / Trailer Loading",
+    "PLT",
+    20
+  ]
+]

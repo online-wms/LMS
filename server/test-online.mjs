@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { test } from 'node:test';
+
+test('online accounts share three sites and saved changes have a durable audit log', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'lms-online-'));
+  let server;
+  let origin;
+  const temporaryAdmin = 'Test bootstrap password';
+  const adminPassword = 'Replacement admin password';
+  async function stop() {
+    if (server?.exitCode === null && server.signalCode === null) {
+      const stopped = once(server, 'exit');
+      server.kill();
+      await stopped;
+    }
+  }
+  async function start(initialPassword) {
+    server = spawn(process.execPath, ['server/index.mjs'], {
+      env: { ...process.env, PORT: '0', LMS_DATA_DIR: directory, LMS_INSECURE_LOCAL_ONLY: '1', LMS_ADMIN_PASSWORD: initialPassword },
+      stdio: ['ignore', 'pipe', 'inherit']
+    });
+    const lines = createInterface({ input: server.stdout });
+    const port = await Promise.race([
+      once(lines, 'line').then(([line]) => /port (\d+)$/.exec(line)?.[1]),
+      once(server, 'exit').then(([status]) => { throw new Error(`Server exited with ${status}`); })
+    ]);
+    assert.ok(port);
+    origin = `http://127.0.0.1:${port}`;
+  }
+  function client() {
+    let cookie, binding;
+    return async (path, status, method = 'GET', body) => {
+      const response = await fetch(`${origin}/api/${path}`, {
+        method,
+        headers: {
+          'X-LMS-Request': '1',
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...(binding ? { 'X-LMS-Session': binding } : {}),
+          ...(body ? { 'Content-Type': 'application/json' } : {})
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const value = response.headers.get('content-type').startsWith('application/x-ndjson') ? await response.text() : await response.json();
+      assert.equal(response.status, status, JSON.stringify(value));
+      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      if (value.binding) binding = value.binding;
+      return value;
+    };
+  }
+
+  try {
+    await start(temporaryAdmin);
+    const admin = client(), user = client();
+    await user('state', 401);
+    await admin('login', 200, 'POST', { username: 'Admin', password: temporaryAdmin });
+    await admin('state', 403);
+    await admin('password', 200, 'POST', { current: temporaryAdmin, password: adminPassword });
+    await admin('login', 401, 'POST', { username: 'Admin', password: temporaryAdmin });
+    const temporaryUser = 'Test temporary account password';
+    await admin('accounts', 201, 'POST', { username: 'Planner', password: temporaryUser });
+    const userAccount = await user('login', 200, 'POST', { username: 'planner', password: temporaryUser });
+    assert.deepEqual(userAccount.sites, ['CAL01', 'VAN01', 'VAN02']);
+    await user('password', 200, 'POST', { current: temporaryUser, password: 'Replacement user password' });
+    await user('accounts', 403, 'POST', { username: 'Other', password: temporaryUser });
+    await user('audit', 403);
+
+    const { revision, state } = await user('state', 200);
+    const date = '2099-01-01';
+    state.planningDays = userAccount.sites.map(site => ({ site, date, shift: 'Day', startTime: '09:00', planVersion: 1 }));
+    const key = `VAN02|${date}|Day`;
+    state.overrides[key] = { actualHours: 12 };
+    const saved = await user('state', 200, 'PUT', { revision, state });
+    await admin('state', 409, 'PUT', { revision, state: {} });
+    const changed = await admin('state', 200);
+    assert.deepEqual(changed.state, state);
+    changed.state.overrides[key].actualHours = 14;
+    await admin('state', 200, 'PUT', changed);
+    await user('state', 409, 'PUT', { revision: saved.revision, state });
+
+    await stop();
+    await start('');
+    const restarted = client();
+    await restarted('login', 200, 'POST', { username: 'Admin', password: adminPassword });
+    const log = (await restarted('audit', 200)).trim().split('\n').map(JSON.parse);
+    assert.ok(log.some(row => row.event === 'login' && row.username === 'Planner'));
+    const saves = log.filter(row => row.event === 'workspace_saved');
+    assert.equal(saves.length, 2);
+    assert.equal(saves[0].username, 'Planner');
+    assert.ok(Number.isFinite(Date.parse(saves[0].timestamp)));
+    assert.deepEqual(saves[0].details.plans.map(plan => plan.site), userAccount.sites);
+    assert.equal(saves[1].details.adjustments[0].before.actualHours, 12);
+    assert.equal(saves[1].details.adjustments[0].after.actualHours, 14);
+    await restarted('logout', 200, 'POST');
+    await restarted('state', 401);
+  } finally {
+    await stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

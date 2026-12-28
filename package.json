@@ -1,0 +1,75 @@
+{
+  "name": "staffing-agency-evaluation",
+  "version": "2.2.6",
+  "type": "module",
+  "private": true,
+  "description": "Offline staffing agency evaluation for CAL01, VAN01 and VAN02",
+  "author": "Roger Wang",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --base=./",
+    "build:online": "vite build --mode online --outDir dist-online",
+    "start:online": "node server/index.mjs",
+    "test": "vitest run",
+    "test:online": "node --test server/test-online.mjs",
+    "preview": "vite preview",
+    "electron": "electron .",
+    "dist:browser": "pnpm run build && node scripts/build-standalone.mjs",
+    "dist:win": "pnpm run build && electron-builder --win msi",
+    "android:sync": "pnpm run build && cap sync android",
+    "android:apk": "pnpm run android:sync && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.4.3",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/cli": "^7.4.3",
+    "electron": "^39.2.1",
+    "electron-builder": "^26.0.12",
+    "vite": "^7.2.2",
+    "vitest": "^4.0.10"
+  },
+  "build": {
+    "appId": "ca.rogerwang.staffingevaluation",
+    "productName": "LMS",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/seed-data.json",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "msi",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "LMS-v${version}-Windows-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false
+    },
+    "msi": {
+      "additionalLightArgs": ["-sval"],
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false
+    }
+  }
+}
+
+
+
+

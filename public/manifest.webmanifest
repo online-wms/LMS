@@ -1,0 +1,13 @@
+{
+  "name": "LMS",
+  "short_name": "LMS",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#07171b",
+  "theme_color": "#0b2228",
+  "description": "Offline workforce planning and staffing agency evaluation",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
+

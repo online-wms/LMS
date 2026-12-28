@@ -1,2 +1,37 @@
-# LMS
-Windows installers and update releases for LMS, an offline attendance and workforce planning application.
+# LMS v2.2.6
+
+This repository contains the Windows x64 Electron app, the server-backed browser app, Excel generation code, customer and process catalogs, and build and test files. See LICENSE and LMS-Guide.md.
+
+## Online LMS
+
+Use Node.js 24 and pnpm 11.25.0. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm test:online`, and `pnpm run build:online`. Deploy `dist-online/`, `server/database.mjs`, `server/index.mjs`, and `electron/shiftTime.mjs` with the same directory layout. Run `node server/index.mjs` from the deployment directory.
+
+Set `LMS_DATA_DIR` to a persistent, access-restricted directory outside the deployed code. Set `LMS_ADMIN_PASSWORD` through the host’s secret mechanism on the first start. The server creates `Admin` once and asks for a new password at first sign-in. Subsequent restarts use the account already stored in SQLite. Remove the bootstrap secret after initialization. On WMS-Server, proxy a dedicated private Tailscale HTTPS port to the LMS loopback listener. The listener defaults to `127.0.0.1:3000`. `PORT` selects another backend port. GitHub stores the source and releases. The Node server runs on WMS-Server.
+
+Admin can create users and download `lms-audit.jsonl` from Administration. Each account can open CAL01, VAN01, and VAN02. Saves record the account name and server timestamp in UTC. The log includes before and after values for shifts and daily adjustments and identifies other changed data sections. Concurrent saves check the workspace revision before accepting a change. If a save conflicts, reload the workspace and reapply the rejected change. Back up the SQLite database using SQLite’s backup mechanism or stop the application before copying its database files. The database holds accounts, workforce data, and the audit log.
+
+## Build on Windows
+
+1. Extract the ZIP to a short local path, such as C:\Dev\LMS. Open PowerShell in the folder containing package.json.
+2. Install Node.js 24 x64 and pnpm 11.25.0. The release was built with Node.js 24.24.0. The first install and packaging run require internet access to download dependencies, Electron and packaging tools.
+3. Run the following commands one at a time. Stop if any command fails.
+
+~~~powershell
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run build
+pnpm exec electron-builder --win msi --config.electronDist=node_modules/electron/dist
+~~~
+
+The unsigned installer is release/LMS-v2.2.6-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
+
+## Development
+
+After building, use pnpm run electron to launch the desktop app. It uses the existing LMS data location. Export a backup before testing with live data or use a separate Windows user. For UI development, pnpm run dev starts Vite. The desktop app checks online-wms/LMS for updates.
+
+- src/planView.js and src/namePicker.js control Shift Plan entry and the associate picker.
+- src/planMatch.js calculates process actuals. src/planExcel.js generates the plan workbook.
+- src/clock.js, src/policy.js, src/attendance.js and src/timesheet.js process clock reports.
+- electron/ contains desktop startup, local storage and updates. package.json holds the MSI settings.
+
+The installer targets Windows. The original package manifest also lists legacy Android and standalone browser tasks. Those projects and private seed-generation inputs are outside this bundle. No attendance database, employee imports, backups, node_modules or installed binaries are needed. The Excel template is already included in src/template.json.
