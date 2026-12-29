@@ -1,21 +1,25 @@
-# Online LMS v2.2.9 release notes
+# Online LMS v2.2.10 release notes
 
-## December 29, 2026
+## Saving shift plans with other planners
 
-### Back up operational events
+Each save checks the selected site, date and shift. You can keep working while colleagues save other plans at CAL01, VAN01 or VAN02. Select **Save plan** when you are ready.
 
-Open **Operational events** and select **Export events JSON** next to **Import events JSON**. The dated file contains saved events from all three sites, even when filters are active. Save any edits before exporting.
+### Working on the same shift
 
-The file includes event IDs and creation times. It excludes shift plans, clock reports and other workspace data. Store it securely because event details may include employee names.
+LMS combines independent edits when you save. For example, one planner can change the picking volume while another adds an associate. LMS recalculates the plan totals after combining the changes.
 
-### Restore operational events
+If two people change the same entry, review both values before choosing what to save.
 
-- Choose **Import events JSON** and select the saved file.
-- Review the number of new and updated events for each site.
-- Confirm to apply the changes, or cancel to keep the current records.
+- **Use mine** keeps your entry for the item shown.
+- **Use saved** keeps the version already on the server for that item.
+- **Keep editing** cancels the save and leaves your draft open.
 
-Matching IDs update existing events. Missing events are added. Events already in LMS that are absent from the backup stay in place. Restoring events leaves shift plans and clock reports unchanged.
+Some changes, such as replacing a customer or editing the same associate list, require you to review the whole row or list. Check all the details before choosing.
 
-### Choose the right download
+### Finding an unfinished draft
 
-Use **Download filtered events** for an Excel report of the selected view. Use **Overview** for full workspace backups. Both event JSON controls are now under **Operational events**.
+Use **Refresh** to load shared data without discarding your shift plan drafts. To reopen a draft, select the site, open **Shift Plan** and look for **Draft** in the saved plans menu.
+
+Drafts belong to your account in the current browser tab. They are private until you save. With browser session storage available, they survive reloading that tab. Save before closing the tab or signing out. **Discard draft** removes only your unsaved changes to the selected shift.
+
+The shift still locks at its scheduled start time. Save before the shift starts.

@@ -1,7 +1,7 @@
 import { mergeEvents, exportEventsJSON } from './eventImport.js';
 import {version} from '../package.json'
 import {checkLocked} from '../electron/shiftTime.mjs'
-import {planView,bindPlan,planShifts,hasPlanDrafts} from './planView.js'
+import {planView,bindPlan,planShifts,hasPlanDrafts,keepDrafts,clearDrafts} from './planView.js'
 import {agencyList,workforce} from './agencies.js'
 import {isProduction,isTestName} from './exclusions.js'
 import './styles.css';
@@ -311,18 +311,18 @@ function lineChart(rows) {
 }
 
 async function refreshWorkspace(event) {
-  if ((hasPlanDrafts(state) || editingIncident) &&
-      !confirm('Refresh shared data and discard unsaved plan drafts and event edits across all sites?')) return;
+  if (editingIncident && !confirm('Refresh shared data and discard the unsaved event edit?')) return;
   const button = event.currentTarget;
   button.disabled = true;
   button.textContent = 'Refreshing…';
   app.inert = true;
   try {
     const latest = await loadSharedState(raw => normalizeState({ ...raw, settings: state.settings }));
+    keepDrafts(state,latest);
     state = latest;
     editingIncident = null;
     render();
-    showToast('Shared data refreshed.', 'success');
+    showToast(hasPlanDrafts(state) ? 'Shared data refreshed. Your plan drafts are still open.' : 'Shared data refreshed.', 'success');
   } catch (error) {
     button.disabled = false;
     button.textContent = 'Refresh';
@@ -335,7 +335,10 @@ async function refreshWorkspace(event) {
 function bindCommon() {
   document.querySelector('#refreshWorkspace')?.addEventListener('click', refreshWorkspace);
   bindUpdates(state, VERSION);
-  document.querySelector('#signOut')?.addEventListener('click', () => signOut().catch(error => showToast(error.message, 'error')));
+  document.querySelector('#signOut')?.addEventListener('click', () => {
+    if (hasPlanDrafts(state) && !confirm('Sign out and discard your unsaved shift plan drafts?')) return;
+    signOut(() => clearDrafts(state)).catch(error => showToast(error.message, 'error'));
+  });
   document.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', () => { view = el.dataset.view; editingIncident = null; render(); }));
   document.querySelectorAll('[data-site]').forEach(el => el.addEventListener('click', async () => { state.settings.selectedSite = el.dataset.site; await savePreferences(); render(); }));
   document.querySelector('#rangeSelect').addEventListener('change', async e => { state.settings.selectedRange = e.target.value; await savePreferences(); render(); });
@@ -356,7 +359,11 @@ function bindView() {
     await changePassword(data);
     status.textContent = 'Password updated.';
   });
-  if(view==='plan') bindPlan(state,persist,render,showToast);
+  if(view==='plan') bindPlan(state,persist,render,showToast,raw => {
+    const latest = normalizeState({...raw, settings:state.settings});
+    keepDrafts(state,latest);
+    state = latest;
+  });
   if(view==='clock') bindClock(state,persist,render,showToast);
   document.querySelectorAll('[data-import]').forEach(input => input.addEventListener('change', handleImport));
   document.querySelectorAll('.editable-cell input').forEach(input => input.addEventListener('change', handleOverride));

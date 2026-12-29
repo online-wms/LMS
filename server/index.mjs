@@ -5,6 +5,8 @@ import { createServer } from 'node:http';
 import { extname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { started, validTime } from '../electron/shiftTime.mjs';
 import { openDatabase, passwordHash, passwordMatches, RequestError, sites } from './database.mjs';
 
 const root = fileURLToPath(new URL('../dist-online/', import.meta.url));
@@ -139,6 +141,29 @@ async function api(req, res, route) {
 
   if (account.must_change) throw new RequestError(403, 'Change your temporary password to continue.');
   if (route === 'GET /api/state') return json(res, 200, readState());
+  if (route === 'PUT /api/plan') {
+    const { expected, plan } = await readJson(req, 40 * 1024 * 1024);
+    confirmSession(binding);
+    const target = plan ?? expected;
+    if (!target || expected === undefined || plan === undefined ||
+        (plan !== null && (!plan.planVersion || !Array.isArray(plan.tasks) || !validTime(plan.startTime)))) {
+      throw new RequestError(400, 'Invalid shift plan.');
+    }
+    // Read and commit synchronously. saveState also checks the workspace revision
+    // inside the SQLite transaction and enforces the original plan locks and audit.
+    const {state, revision} = readState();
+    const index = state.planningDays.findIndex(p => p.site === target.site && p.date === target.date && p.shift === target.shift);
+    const current = state.planningDays[index] ?? null;
+    if (!isDeepStrictEqual(current, expected)) return json(res, 200, { conflict: true, current });
+    if (started(current, new Date(), true) || started(plan, new Date(), true)) {
+      throw new RequestError(409, 'This shift has already started.');
+    }
+    if (plan === null) state.planningDays.splice(index, 1);
+    else if (index < 0) state.planningDays.push(plan);
+    else state.planningDays[index] = plan;
+    saveState(account, revision, state);
+    return json(res, 200, readState());
+  }
   if (route === 'PUT /api/state') {
     const { revision, state } = await readJson(req, 40 * 1024 * 1024);
     confirmSession(binding);

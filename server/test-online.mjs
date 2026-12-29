@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { mergeEvents } from '../src/eventImport.js';
+import { commitPlan } from '../src/planMerge.js';
 
 test('online accounts share three sites and saved changes have a durable audit log', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'lms-online-'));
@@ -145,6 +146,44 @@ test('online accounts share three sites and saved changes have a durable audit l
     const imported = await restarted('state', 200);
     assert.deepEqual(imported.state, {...live.state,incidents});
     assert.equal(imported.state.incidents[0].details, 'Late arrival');
+    const startedPlan=imported.state.planningDays.at(-1);
+    await restarted('plan',409,'PUT',{expected:startedPlan,plan:null});
+    const planners=await Promise.all(Array.from({length:6},async (_,i)=>{
+      const username='Planner'+i;
+      const session=client();
+      await restarted('accounts',201,'POST',{username,password:temporaryUser});
+      await session('login',200,'POST',{username,password:temporaryUser});
+      await session('password',200,'POST',{current:temporaryUser,password:'Changed test password '+i});
+      return session;
+    }));
+    const template={tasks:planners.map((_,i)=>({group:'IB',process:'Unload '+i,unit:'Pallet',uph:1})),startTime:''};
+    const build=(site,day,inputs)=>({
+      site,date:day,shift:'Day',planVersion:2,...inputs,
+      plannedHours:inputs.tasks.reduce((n,r)=>n+Number(r.volume||0),0)
+    });
+    for(const shared of [false,true]){
+      const day=shared?'2099-02-02':'2099-02-01';
+      await Promise.all(planners.map((session,i)=>{
+        const site=shared?'VAN02':userAccount.sites[i%3];
+        const inputs=structuredClone(template);
+        inputs.startTime='08:00';
+        inputs.tasks[i].volume=String(i+1);
+        const make=data=>build(site,day,data);
+        return commitPlan(body=>session('plan',200,'PUT',body),null,make(inputs),template,make,
+          ()=>assert.fail('Independent edits should not need a choice'));
+      }));
+      const after=await restarted('state',200);
+      const plans=after.state.planningDays.filter(plan=>plan.date===day);
+      assert.equal(plans.length,shared?1:3);
+      assert.equal(plans.reduce((n,p)=>n+p.plannedHours,0),21);
+      for(let i=0;i<6;i++) assert.equal(plans.find(p=>p.site===(shared?'VAN02':userAccount.sites[i%3])).tasks[i].volume,String(i+1));
+      assert.deepEqual(after.state.incidents,incidents);
+      assert.deepEqual(after.state.planningDays.find(p=>p.date===startedPlan.date),startedPlan);
+    }
+    const audit=(await restarted('audit',200)).trim().split('\n').map(JSON.parse);
+    const edits=audit.filter(r=>r.event==='workspace_saved' && /^Planner\d$/.test(r.username));
+    assert.equal(edits.length,12);
+    assert.ok(edits.every(e=>e.details.plans.length===1));
     await restarted('logout', 200, 'POST');
     await restarted('state', 401);
   } finally {

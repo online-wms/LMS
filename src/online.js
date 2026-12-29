@@ -2,6 +2,7 @@ export const online = import.meta.env.MODE === 'online';
 export let account;
 let revision;
 let pending = Promise.resolve();
+let workspaceGeneration = 0;
 let saveBlocked = false;
 
 export async function request(path, method = 'GET', body) {
@@ -33,23 +34,41 @@ export async function loadSharedState(prepare = state => state) {
 
 export function saveSharedState(state) {
   const snapshot = structuredClone(state);
+  const generation = workspaceGeneration;
   const save = pending.then(async () => {
-    if (saveBlocked) throw new Error('Reload LMS before saving again.');
+    if (generation !== workspaceGeneration) throw new Error('The workspace changed. Please retry this edit.');
+    if (saveBlocked) throw new Error('Use Refresh to sync the workspace. Your shift plan drafts will be kept.');
     try {
       const result = await request('state', 'PUT', { revision, state: snapshot });
       revision = result.revision;
     } catch (error) {
-      saveBlocked = true;
-      throw new Error(`${error.message} Reload LMS before saving again.`);
+      saveBlocked = error.status === 409;
+      if (saveBlocked && error.message.startsWith('Someone else saved changes')) {
+        throw new Error('Use Refresh and retry this edit. Your shift plan drafts will be kept.');
+      }
+      throw error;
     }
   });
   pending = save.catch(() => {});
   return save;
 }
 
-export async function signOut() {
+export function saveSharedPlan(commit, apply) {
+  const save = pending.then(async () => {
+    const result = await commit(body => request('plan', 'PUT', body));
+    apply(result.state);
+    revision = result.revision;
+    workspaceGeneration++;
+    saveBlocked = false;
+  });
+  pending = save.catch(() => {});
+  return save;
+}
+
+export async function signOut(onSuccess) {
   await pending;
   await request('logout', 'POST');
+  onSuccess?.();
   location.reload();
 }
 

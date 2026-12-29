@@ -7,12 +7,59 @@ import {decimalText,validDecimal,calculate,newPlan,savePlan,training,legacyTrain
 import {workforce} from './agencies.js'
 import {isProduction} from './exclusions.js'
 import customers from './customers.json'
-import {online} from './online.js'
+import {online,account,saveSharedPlan} from './online.js'
+import {commitPlan,keyedRows} from './planMerge.js'
 
 let date, shift, escape
 const drafts=new WeakMap()
+const storageKey=()=> 'lms:plan-drafts:'+account.username
+function getDrafts(state){
+  if(!drafts.has(state)){
+    let cache=new Map()
+    if(online) try {
+      cache=new Map(JSON.parse(sessionStorage.getItem(storageKey()) || '[]'))
+    } catch {}
+    drafts.set(state,cache)
+  }
+  return drafts.get(state)
+}
+function storeDrafts(cache){
+  if(!online) return true
+  try {
+    if(cache.size) sessionStorage.setItem(storageKey(),JSON.stringify([...cache]))
+    else sessionStorage.removeItem(storageKey())
+    return true
+  } catch {return false}
+}
+export function keepDrafts(state,latest){drafts.set(latest,getDrafts(state))}
+export function clearDrafts(state){
+  getDrafts(state).clear()
+  storeDrafts(getDrafts(state))
+}
 export function hasPlanDrafts(state) {
-  return Boolean(drafts.get(state)?.size)
+  return Boolean(getDrafts(state).size)
+}
+
+function reviewConflict(label,mine,saved){
+  const dialog=document.createElement('dialog')
+  dialog.className='updates-dialog'
+  dialog.innerHTML='<h2>Another planner saved changes</h2><p></p><strong>Your entry</strong><pre></pre><strong>Saved entry</strong><pre></pre><div class="page-actions"><button class="secondary" autofocus>Keep editing</button><button class="secondary">Use saved</button><button class="primary">Use mine</button></div>'
+  dialog.querySelector('p').textContent=label
+  dialog.querySelectorAll('pre').forEach((el,i)=>{
+    const value=i?saved:mine
+    el.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:24vh;overflow:auto'
+    el.textContent=value==null || value===''?'(empty)':typeof value==='object'?JSON.stringify(value,null,2):String(value)
+  })
+  return new Promise((resolve,reject)=>{
+    dialog.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>dialog.close(['cancel','saved','mine'][i]))
+    dialog.onclose=()=>{
+      dialog.remove()
+      if(!['mine','saved'].includes(dialog.returnValue)) reject(Error('Save cancelled. Your draft is still open.'))
+      else resolve(dialog.returnValue==='mine')
+    }
+    document.body.append(dialog)
+    dialog.showModal()
+  })
 }
 const legacyLabels={process:'Process',sub:'Sub-Process',unit:'Unit',uph:'UPH',volume:'Volume',hours:'Hours',actual:'Actual',gap:'Gap',associates:'Associates',sos:'SoS',eos:'EoS',notes:'Notes',siteNotes:'Notes (By Site)',admin:'Admin Notes'}
 const currentLabels=Object.fromEntries(Object.entries(legacyLabels).filter(([key])=>!['eos','notes'].includes(key)))
@@ -29,6 +76,7 @@ export function planView(state,html) {
   const shifts=planShifts(state)
   if(!shifts.includes(shift)) shifts.push(shift)
   const history=state.planningDays.filter(p=>p.site===site && p.planVersion).sort((a,b)=>b.date.localeCompare(a.date))
+  const unsaved=[...getDrafts(state).keys()].filter(k=>k.startsWith(site+'|')).map(k=>k.split('|').slice(1).join(' '))
   const legacy=history.some(p=>p.date===date && p.shift===shift && p.planVersion===1)
   const labels=legacy ? legacyLabels : currentLabels
   return `<div id="planner">
@@ -40,10 +88,11 @@ export function planView(state,html) {
         <label>Date <input type="date" id="planDate" value="${escape(date)}" required></label>
         <label>Shift <select id="planShift">${shifts.map(v=>`<option ${v===shift?'selected':''}>${escape(v)}</option>`).join('')}<option value="+">Other shift…</option></select></label>
         <label>Start (${online ? 'site' : 'device'} time) <input type="time" id="planStart" required></label>
-        <select id="planHistory" aria-label="Saved plans"><option value="">Saved plans (${history.length})</option>${history.map(p=>`<option>${escape(p.date+' '+p.shift)}</option>`).join('')}</select>
+        <select id="planHistory" aria-label="Saved plans"><option value="">Saved plans (${history.length})${unsaved.length?' · Drafts ('+unsaved.length+')':''}</option>${unsaved.map(key=>`<option value="${escape(key)}">Draft · ${escape(key)}</option>`).join('')}${history.map(p=>`<option>${escape(p.date+' '+p.shift)}</option>`).join('')}</select>
         <button class="secondary" id="openEntry">Enter values</button>
         <button class="secondary" id="unlock">Unlock standards</button>
         <button class="primary" id="savePlan">Save plan</button>
+        ${online?'<button class="secondary" id="discardPlan" hidden>Discard draft</button>':''}
         <button class="secondary" id="exportPlan">Export Excel</button>
         ${online ? '<button class="danger-button" id="deletePlan" disabled>Delete</button>' : ''}
         <small id="planStatus" role="status"></small>
@@ -92,21 +141,27 @@ export function planView(state,html) {
   </div>`
 }
 
-export function bindPlan(state,persist,render,toast) {
+export function bindPlan(state,persist,render,toast,applyShared) {
   const root=document.querySelector('#planner')
   const find=s=>root.querySelector(s)
   const site=state.settings.selectedSite
   const key=[site,date,shift].join('|')
-  if(!drafts.has(state)) drafts.set(state,new Map())
-  const cache=drafts.get(state)
+  const cache=getDrafts(state)
+  const forget=()=>{cache.delete(key);storeDrafts(cache)}
   const existing=state.planningDays.find(p=>[p.site,p.date,p.shift].join('|')===key)
   const legacy=existing?.planVersion===1
   const labels=legacy ? legacyLabels : currentLabels
   const allCustomers=()=>[...customers[site],...(state.learnedCustomers?.[site] || [])]
   const retired=()=>state.retiredCustomers?.[site] || []
   const directory=()=>allCustomers().filter(([code])=>!retired().includes(code))
-  if(started(existing,new Date(),online)) cache.delete(key)
-  const rows=cache.get(key)?.rows || (existing?.planVersion ? structuredClone(existing.tasks) : newPlan())
+  const base=cache.has(key)?cache.get(key).base:existing || null
+  const initial=existing?.planVersion ? structuredClone(existing.tasks) : newPlan()
+  const rows=cache.get(key)?.rows || (online?keyedRows(initial):initial)
+  const discard=find('#discardPlan')
+  if(discard){
+    discard.hidden=!cache.has(key)
+    discard.onclick=()=>{if(confirm('Discard only your unsaved changes to this shift?')){forget();render()}}
+  }
   // Empty editors are temporary. Keep partially entered names and start times.
   for(const row of rows){
     if(row.assignments) row.assignments=row.assignments.filter(a=>a.name?.trim() || a.sos)
@@ -116,13 +171,12 @@ export function bindPlan(state,persist,render,toast) {
   status.textContent=cache.has(key)?'Unsaved changes':existing?.planVersion?'Saved':existing?'Historical plan on file':'New plan'
   const start=find('#planStart')
   const saved=existing?.planVersion ? existing : null
-  start.value=cache.get(key)?.startTime || saved?.startTime || ''
+  start.value=cache.get(key)?.startTime ?? saved?.startTime ?? ''
   const startedAlready=()=>started(saved,new Date(),online)
   function freeze(){
-    cache.delete(key)
     root.querySelectorAll('tbody input, tbody textarea, tbody select, tbody button, [data-add], #openEntry, #unlock, #savePlan, #deletePlan, #planStart').forEach(el=>el.disabled=true)
-    status.textContent='Locked · shift started'
-    find('#exportPlan').disabled=false
+    status.textContent=cache.has(key)?'Locked · unsaved draft shown':'Locked · shift started'
+    find('#exportPlan').disabled=cache.has(key)
     find('dialog[open]')?.close()
   }
   start.oninput=()=>dirty()
@@ -146,14 +200,18 @@ export function bindPlan(state,persist,render,toast) {
       if(!root.isConnected){clearInterval(timer);return}
       if(startedAlready()){
         clearInterval(timer)
-        cache.delete(key)
         render()
       }
     },1000)
   }
 
 
-  const dirty=()=>{cache.set(key,{rows,startTime:start.value});updateExport();status.textContent='Unsaved changes'}
+  const dirty=()=>{
+    cache.set(key,{rows,startTime:start.value,base})
+    if(discard) discard.hidden=false
+    updateExport()
+    status.textContent=storeDrafts(cache)?'Unsaved changes':'Draft in memory only · do not reload'
+  }
   const tbody=find('tbody')
   const work=workforce(state)
   const names=[...(state.employees||[]),...work.roster,...work.attendance]
@@ -440,7 +498,7 @@ export function bindPlan(state,persist,render,toast) {
   root.querySelectorAll('[data-add]').forEach(button=>button.onclick=()=>{
     const group=button.dataset.add
     const i=rows.findLastIndex(r=>r.group===group)+1
-    rows.splice(i,0,{group})
+    rows.splice(i,0,online?{group,rowId:crypto.randomUUID()}:{group})
     dirty()
     draw()
     tbody.rows[i].querySelector('[data-key]').focus()
@@ -496,6 +554,21 @@ export function bindPlan(state,persist,render,toast) {
     draw()
   }
   const deleteButton = find('#deletePlan')
+  const shell = document.querySelector('#app')
+  function build({tasks,startTime}){
+    const target = {planningDays:base?[base]:[]}
+    savePlan(target,site,date,shift,tasks,startTime)
+    return target.planningDays[0]
+  }
+  async function publish(expected,plan){
+    shell.inert=true
+    try {
+      await saveSharedPlan(send=>commitPlan(send,expected,plan,
+        {tasks:newPlan(),startTime:''},build,reviewConflict),applyShared)
+    } finally {
+      shell.inert=false
+    }
+  }
   if (deleteButton && saved) {
     deleteButton.disabled = startedAlready()
     deleteButton.onclick = async () => {
@@ -503,19 +576,13 @@ export function bindPlan(state,persist,render,toast) {
       const warning = cache.has(key) ? ' Unsaved edits to this plan will also be lost.' : ''
       if (!confirm(`Delete the saved plan for ${site}, ${date}, ${shift} shift?${warning} This cannot be undone.`)) return
       if (startedAlready()) return freeze()
-      const previous = state.planningDays
-      root.inert = true
-      state.planningDays = previous.filter(plan => plan !== saved)
       try {
-        await persist()
+        await publish(saved,null)
       } catch (error) {
-        state.planningDays = previous
         toast(error.message, 'error')
         return
-      } finally {
-        root.inert = false
       }
-      cache.delete(key)
+      forget()
       if (root.isConnected) {
         render()
         toast('Shift plan deleted.', 'success')
@@ -524,17 +591,23 @@ export function bindPlan(state,persist,render,toast) {
   }
   find('#savePlan').onclick=async e=>{
     if(!root.querySelector('table input:invalid') && !calculate(rows).error){
-      if(existing && !existing.planVersion && !confirm('Replace the historical plan for this date and shift?')) return
+      if(base && !base.planVersion && !confirm('Replace the historical plan for this date and shift?')) return
       e.target.disabled=true
       if (deleteButton) deleteButton.disabled = true
       const before=state.planningDays.slice()
       try{
-        savePlan(state,site,date,shift,rows,start.value)
-        await persist()
-        cache.delete(key)
-        if(root.isConnected){render();toast('Shift plan saved.','success')}
+        if(online){
+          const mine=build({tasks:rows,startTime:start.value})
+          await publish(base,mine)
+        }else{
+          savePlan(state,site,date,shift,rows,start.value)
+          await persist()
+        }
+        forget()
+        render()
+        toast('Shift plan saved.','success')
       }catch(err){
-        state.planningDays=before
+        if(!online) state.planningDays=before
         e.target.disabled=false
         if (deleteButton) deleteButton.disabled = !saved || startedAlready()
         toast(err.message,'error')
