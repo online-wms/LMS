@@ -1,7 +1,30 @@
 import {expect,test} from 'vitest'
-import {newPlan} from '../src/plan.js'
+import {newPlan,savePlan} from '../src/plan.js'
 import {planExcel} from '../src/planExcel.js'
 import {read,CFB} from 'xlsx/xlsx.mjs'
+
+test('new plans use the revised standards and note columns while old plans retain their rows',()=>{
+  const state={planningDays:[]}
+  const rows=newPlan()
+  Object.assign(rows[5],{volume:300,siteNotes:'Site',admin:'Admin'})
+  savePlan(state,'CAL01','2099-01-01','Day',rows,'09:00')
+  const plan=state.planningDays[0]
+  expect(plan.planVersion).toBe(2)
+  expect(plan.plannedHours).toBe(15)
+  expect(rows[15].unit).toBe('Pallet')
+  const sheet=read(planExcel(plan),{type:'array'}).Sheets['Shift Plan']
+  expect([sheet.M3.v,sheet.N3.v,sheet.M9.v,sheet.N9.v]).toEqual(['Notes (By Site)','Admin Notes','Site','Admin'])
+  expect(sheet.O3).toBeUndefined()
+  const oldTasks=structuredClone(rows)
+  Object.assign(oldTasks[5],{unit:'Container / Trailer',uph:0.5,notes:'Original'})
+  state.planningDays=[{...plan,planVersion:1,tasks:oldTasks}]
+  savePlan(state,'CAL01','2099-01-01','Day',oldTasks,'09:00')
+  const previous=state.planningDays[0]
+  expect(previous.planVersion).toBe(1)
+  expect(previous.plannedHours).toBe(600)
+  const oldSheet=read(planExcel(previous),{type:'array'}).Sheets['Shift Plan']
+  expect([oldSheet.M3.v,oldSheet.P9.v]).toEqual(['EoS','Original'])
+})
 
 test('Excel export preserves bilingual names, inputs, live formulas and protection',()=>{
   const tasks=newPlan()

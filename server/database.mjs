@@ -30,6 +30,33 @@ function record(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function updateDirectory(previous = {}, submitted = {}) {
+  if (!record(submitted)) throw new RequestError(400, 'Invalid customer directory.');
+  const directory = structuredClone(previous);
+  const additions = [];
+  for (const [site, entries] of Object.entries(submitted)) {
+    if (!sites.includes(site) || !Array.isArray(entries)) throw new RequestError(400, 'Invalid customer site.');
+    const list = directory[site] ??= [];
+    const byCode = new Map(list);
+    for (const entry of entries) {
+      if (!Array.isArray(entry) || entry.length !== 2) throw new RequestError(400, 'Invalid customer.');
+      const [code, name] = entry;
+      if (typeof code !== 'string' || code !== code.toUpperCase() || !/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u.test(code)
+        || typeof name !== 'string' || !name.trim() || name.length > 120) {
+        throw new RequestError(400, 'Invalid customer code or name.');
+      }
+      if (byCode.has(code)) {
+        if (byCode.get(code) !== name) throw new RequestError(409, 'Customer code already in use.');
+        continue;
+      }
+      byCode.set(code, name);
+      list.push([code, name]);
+      additions.push({ site, code, name });
+    }
+  }
+  return { directory, additions };
+}
+
 function cleanState(raw) {
   if (!record(raw)) throw new RequestError(400, 'Invalid LMS data.');
   const state = { version: 4 };
@@ -135,6 +162,10 @@ export function openDatabase(directory, initialPassword) {
       const current = readState();
       if (current.revision !== revision) throw new RequestError(409, 'Someone else saved changes. Reload LMS before saving again.');
       const changed = fields.filter(field => !isDeepStrictEqual(current.state[field], state[field]));
+      // Old clients and backups can omit the directory. Keep learned entries across plan deletions.
+      const { directory, additions } = updateDirectory(current.state.learnedCustomers, raw.learnedCustomers);
+      if (Object.keys(directory).length) state.learnedCustomers = directory;
+      if (additions.length) changed.push('learnedCustomers');
       if (!changed.length) return { revision };
       try {
         checkLocked(current.state.planningDays, state.planningDays, new Date(), true);
@@ -145,7 +176,7 @@ export function openDatabase(directory, initialPassword) {
         new Map(state.planningDays.map(plan => [planKey(plan), plan])));
       const adjustments = changesByKey(new Map(Object.entries(current.state.overrides)), new Map(Object.entries(state.overrides)));
       db.prepare('UPDATE workspace SET revision = ?, data = ? WHERE id=1').run(revision + 1, JSON.stringify(state));
-      audit(user.username, 'workspace_saved', { revision: revision + 1, changed, plans, adjustments });
+      audit(user.username, 'workspace_saved', { revision: revision + 1, changed, plans, adjustments, additions });
       return { revision: revision + 1 };
     });
   }

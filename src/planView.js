@@ -3,7 +3,7 @@ import {assignmentKey,processActuals} from './planMatch.js'
 import {time} from './clock.js'
 import {started,deviceMinute,siteMinute} from '../electron/shiftTime.mjs'
 import {planExcel} from './planExcel.js'
-import {decimalText,validDecimal,calculate,newPlan,savePlan,training,verifyPlanPin} from './plan.js'
+import {decimalText,validDecimal,calculate,newPlan,savePlan,training,legacyTraining,verifyPlanPin} from './plan.js'
 import {workforce} from './agencies.js'
 import {isProduction} from './exclusions.js'
 import customers from './customers.json'
@@ -11,7 +11,12 @@ import {online} from './online.js'
 
 let date, shift, escape
 const drafts=new WeakMap()
-const labels={process:'Process',sub:'Sub-Process',unit:'Unit',uph:'UPH',volume:'Volume',hours:'Hours',actual:'Actual',gap:'Gap',associates:'Associates',sos:'SoS',eos:'EoS',notes:'Notes',siteNotes:'Notes (By Site)',admin:'Admin Notes'}
+export function hasPlanDrafts(state) {
+  return Boolean(drafts.get(state)?.size)
+}
+const legacyLabels={process:'Process',sub:'Sub-Process',unit:'Unit',uph:'UPH',volume:'Volume',hours:'Hours',actual:'Actual',gap:'Gap',associates:'Associates',sos:'SoS',eos:'EoS',notes:'Notes',siteNotes:'Notes (By Site)',admin:'Admin Notes'}
+const currentLabels=Object.fromEntries(Object.entries(legacyLabels).filter(([key])=>!['eos','notes'].includes(key)))
+const noteFields=['notes','siteNotes','admin']
 export function planShifts(state) {
   return [...new Set(['Day','Swing','Night',...state.planningDays.filter(p=>p.planVersion).map(p=>p.shift)])]
 }
@@ -24,25 +29,28 @@ export function planView(state,html) {
   const shifts=planShifts(state)
   if(!shifts.includes(shift)) shifts.push(shift)
   const history=state.planningDays.filter(p=>p.site===site && p.planVersion).sort((a,b)=>b.date.localeCompare(a.date))
+  const legacy=history.some(p=>p.date===date && p.shift===shift && p.planVersion===1)
+  const labels=legacy ? legacyLabels : currentLabels
   return `<div id="planner">
     <div class="page-title"><div><p>${escape(site)} · OPERATIONS</p><h1>Shift Plan</h1>
-    <span>Save before the start time ${online ? 'at this site' : 'on this device'}. The entire plan locks when the shift starts. Grey standards require a supervisor PIN. EoS comes from clock reports. +1 means next day.</span></div>
+    <span>Save before the start time ${online ? 'at this site' : 'on this device'}. The entire plan locks when the shift starts. Grey standards require a supervisor PIN.${legacy ? ' EoS comes from clock reports. +1 means next day.' : ''}</span></div>
     </div>
     <article class="panel">
       <div class="plan-bar">
         <label>Date <input type="date" id="planDate" value="${escape(date)}" required></label>
         <label>Shift <select id="planShift">${shifts.map(v=>`<option ${v===shift?'selected':''}>${escape(v)}</option>`).join('')}<option value="+">Other shift…</option></select></label>
-        <label>Start (device time) <input type="time" id="planStart" required></label>
+        <label>Start (${online ? 'site' : 'device'} time) <input type="time" id="planStart" required></label>
         <select id="planHistory" aria-label="Saved plans"><option value="">Saved plans (${history.length})</option>${history.map(p=>`<option>${escape(p.date+' '+p.shift)}</option>`).join('')}</select>
         <button class="secondary" id="openEntry">Enter values</button>
         <button class="secondary" id="unlock">Unlock standards</button>
         <button class="primary" id="savePlan">Save plan</button>
         <button class="secondary" id="exportPlan">Export Excel</button>
+        ${online ? '<button class="danger-button" id="deletePlan" disabled>Delete</button>' : ''}
         <small id="planStatus" role="status"></small>
       </div>
       <div class="plan-summary" aria-live="polite"></div>
       <div id="planNames" role="listbox" aria-label="Associates" popover="manual"></div>
-      <div class="table-scroll"><table><thead><tr><th>Function</th>${Object.values(labels).map(v=>'<th>'+v+'</th>').join('')}</tr></thead><tbody></tbody></table></div>
+      <div class="table-scroll"><table><thead><tr><th>Function</th>${Object.entries(labels).map(([key,title])=>`<th ${noteFields.includes(key)?'data-note="'+key+'"':''}>${title}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
       <div class="plan-bar"><button class="secondary" data-add="Customer">+ Customer</button><button class="secondary" data-add="Special Tasks">+ Special task</button>
       <small>Hours = volume ÷ UPH · Gap = hours − actual · Total H/C = round(hours ÷ 8 × 1.2)</small></div>
     </article>
@@ -65,6 +73,14 @@ export function planView(state,html) {
       <button class="primary" value="done">Apply</button>
     </form></dialog>
 
+    <dialog id="newCustomer"><form>
+      <h2>Add customer to ${escape(site)}</h2>
+      <label>Customer code <input name="code" required maxlength="40" autocomplete="off"></label>
+      <label>Customer name <input name="name" required maxlength="120" autocomplete="off"></label>
+      <p role="alert"></p>
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit" class="primary">Add customer</button>
+    </form></dialog>
   </div>`
 }
 
@@ -76,6 +92,9 @@ export function bindPlan(state,persist,render,toast) {
   if(!drafts.has(state)) drafts.set(state,new Map())
   const cache=drafts.get(state)
   const existing=state.planningDays.find(p=>[p.site,p.date,p.shift].join('|')===key)
+  const legacy=existing?.planVersion===1
+  const labels=legacy ? legacyLabels : currentLabels
+  const directory=()=>[...customers[site],...(state.learnedCustomers?.[site] || [])]
   if(started(existing,new Date(),online)) cache.delete(key)
   const rows=cache.get(key)?.rows || (existing?.planVersion ? structuredClone(existing.tasks) : newPlan())
   // Empty editors are temporary. Keep partially entered names and start times.
@@ -91,7 +110,7 @@ export function bindPlan(state,persist,render,toast) {
   const startedAlready=()=>started(saved,new Date(),online)
   function freeze(){
     cache.delete(key)
-    root.querySelectorAll('tbody input, tbody select, tbody button, [data-add], #openEntry, #unlock, #savePlan, #planStart').forEach(el=>el.disabled=true)
+    root.querySelectorAll('tbody input, tbody textarea, tbody select, tbody button, [data-add], #openEntry, #unlock, #savePlan, #deletePlan, #planStart').forEach(el=>el.disabled=true)
     status.textContent='Locked · shift started'
     find('#exportPlan').disabled=false
     find('dialog[open]')?.close()
@@ -150,6 +169,20 @@ export function bindPlan(state,persist,render,toast) {
     const empty=people.some(a=>!a.name && !a.sos)
     return '<td class="assign">'+items+(isName?'<button type="button" data-assign="'+i+'" '+(empty?'hidden':'')+'>+ Associate</button>':'')+'</td>'
   }
+  function sizeNotes(){
+    const inputs=[...tbody.querySelectorAll('textarea')]
+    let width=legacy ? 1413 : 1295
+    for(const header of root.querySelectorAll('th[data-note]')){
+      const longest=Math.max(0,...rows.map(row=>String(row[header.dataset.note] || '').length))
+      const columnWidth=Math.min(440,Math.max(210,longest*7+24))
+      header.style.width=columnWidth+'px'
+      width+=columnWidth
+    }
+    tbody.closest('table').style.width=width+'px'
+    for(const input of inputs) input.style.height='auto'
+    const heights=inputs.map(input=>input.scrollHeight)
+    inputs.forEach((input,i)=>input.style.height=heights[i]+'px')
+  }
   function draw(){
     tbody.innerHTML=rows.map((r,i)=>{
       const custom=['Customer','Special Tasks'].includes(r.group)
@@ -159,9 +192,12 @@ export function bindPlan(state,persist,render,toast) {
         const value=escape(r[k])
         if(k==='hours'||k==='gap') return `<td class="standard num" data-result="${k}"></td>`
         const attr=`data-key="${k}" aria-label="${labels[k]} row ${i+1}"`
+        if(noteFields.includes(k)) return `<td class="plan-note"><textarea rows="1" ${attr}>${value}</textarea></td>`
         if(k==='process' && ['Customer','Training'].includes(r.group)){
-          const options=r.group==='Training'?training:customers[site].map(c=>c.join(' · '))
-          return `<td><select ${attr}><option value="">Choose ${r.group.toLowerCase()}…</option>${options.map(v=>`<option ${v===r.process?'selected':''}>${escape(v)}</option>`).join('')}</select></td>`
+          const options=r.group==='Training' ? [...(legacy ? legacyTraining : training)] : directory().map(c=>c.join(' · '))
+          if(r.process && !options.includes(r.process)) options.push(r.process)
+          return `<td><select ${attr}><option value="">Choose ${r.group.toLowerCase()}…</option>${options.map(v=>`<option ${v===r.process?'selected':''}>${escape(v)}</option>`).join('')}</select>
+            ${r.group==='Customer' ? `<button type="button" class="add-customer" data-customer="${i}">+ New customer</button>` : ''}</td>`
         }
         const standard=!custom && ['process','sub','unit','uph'].includes(k)
         const numeric=['volume','actual','uph'].includes(k)
@@ -169,6 +205,7 @@ export function bindPlan(state,persist,render,toast) {
       }).join('')
       return `<tr><td class="standard">${escape(r.group)} ${remove?'<button type="button" aria-label="Remove row" data-remove="'+i+'">×</button>':''}</td>${fields}</tr>`
     }).join('')
+    sizeNotes()
     find('#unlock').textContent=unlocked?'Lock standards':'Unlock standards'
     update()
   }
@@ -208,7 +245,7 @@ export function bindPlan(state,persist,render,toast) {
       const row=el.closest('tr')
       row.querySelector('[data-assign]').hidden=rows[row.sectionRowIndex].assignments.some(a=>!a.name && !a.sos)
       const eos=row.querySelectorAll('.assign')[2]
-      eos.outerHTML=assignmentCells(rows[row.sectionRowIndex],row.sectionRowIndex,'eos')
+      if(eos) eos.outerHTML=assignmentCells(rows[row.sectionRowIndex],row.sectionRowIndex,'eos')
       dirty()
       update()
       return
@@ -219,6 +256,7 @@ export function bindPlan(state,persist,render,toast) {
     const value=number ? decimalText(el.value) : el.value
     if(number) el.setAttribute('aria-invalid',String(value!=='' && !validDecimal(value)))
     rows[el.closest('tr').sectionRowIndex][key]=value
+    if(noteFields.includes(key)) sizeNotes()
     dirty()
     update()
   }
@@ -278,8 +316,59 @@ export function bindPlan(state,persist,render,toast) {
   }
 
 
+  const customerDialog=find('#newCustomer')
+  const customerForm=customerDialog.querySelector('form')
+  const customerError=customerForm.querySelector('[role=alert]')
+  let customerRow
+  customerForm.querySelector('[type=button]').onclick=()=>customerDialog.close()
+  customerForm.onsubmit=async event=>{
+    event.preventDefault()
+    if(startedAlready()) return freeze()
+    const fields=new FormData(customerForm)
+    const code=fields.get('code').normalize('NFKC').trim().toUpperCase()
+    const name=fields.get('name').trim().replace(/\s+/g,' ')
+    if(!/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u.test(code) || !name){
+      customerError.textContent='Enter a customer name and a code using letters, numbers, dots, hyphens, underscores or slashes.'
+      return
+    }
+    const match=directory().find(([id])=>id.toUpperCase()===code)
+    if(match && match[1].toLowerCase()!==name.toLowerCase()){
+      customerError.textContent=`${code} already belongs to ${match[1]} at ${site}.`
+      return
+    }
+    const customer=match || [code,name]
+    if(!match){
+      const previous=state.learnedCustomers
+      state.learnedCustomers={...previous,[site]:[...(previous?.[site] || []),customer]}
+      customerForm.inert=true
+      customerDialog.oncancel=e=>e.preventDefault()
+      try {
+        await persist()
+      } catch(error){
+        state.learnedCustomers=previous
+        customerError.textContent=error.message
+        return
+      } finally {
+        customerForm.inert=false
+        customerDialog.oncancel=null
+      }
+    }
+    customerDialog.close()
+    if(!root.isConnected || startedAlready()) return
+    rows[customerRow].process=customer.join(' · ')
+    dirty()
+    draw()
+    toast(match ? 'Existing customer selected.' : 'Customer added to the site list.', 'success')
+  }
   tbody.onclick=e=>{
-    if(e.target.tagName==='TD') e.target.querySelector('input:not([readonly]):not(:disabled)')?.focus()
+    if(e.target.dataset.customer!=null && !startedAlready()){
+      customerRow=Number(e.target.dataset.customer)
+      customerForm.reset()
+      customerError.textContent=''
+      customerDialog.showModal()
+      return
+    }
+    if(e.target.tagName==='TD') e.target.querySelector('input:not([readonly]):not(:disabled),textarea:not(:disabled)')?.focus()
     const {assign,drop}=e.target.dataset
     if(assign!=null || drop!=null){
       if(startedAlready()) return
@@ -354,10 +443,38 @@ export function bindPlan(state,persist,render,toast) {
     unlocked=true
     draw()
   }
+  const deleteButton = find('#deletePlan')
+  if (deleteButton && saved) {
+    deleteButton.disabled = startedAlready()
+    deleteButton.onclick = async () => {
+      if (startedAlready()) return freeze()
+      const warning = cache.has(key) ? ' Unsaved edits to this plan will also be lost.' : ''
+      if (!confirm(`Delete the saved plan for ${site}, ${date}, ${shift} shift?${warning} This cannot be undone.`)) return
+      if (startedAlready()) return freeze()
+      const previous = state.planningDays
+      root.inert = true
+      state.planningDays = previous.filter(plan => plan !== saved)
+      try {
+        await persist()
+      } catch (error) {
+        state.planningDays = previous
+        toast(error.message, 'error')
+        return
+      } finally {
+        root.inert = false
+      }
+      cache.delete(key)
+      if (root.isConnected) {
+        render()
+        toast('Shift plan deleted.', 'success')
+      }
+    }
+  }
   find('#savePlan').onclick=async e=>{
     if(!root.querySelector('table input:invalid') && !calculate(rows).error){
       if(existing && !existing.planVersion && !confirm('Replace the historical plan for this date and shift?')) return
       e.target.disabled=true
+      if (deleteButton) deleteButton.disabled = true
       const before=state.planningDays.slice()
       try{
         savePlan(state,site,date,shift,rows,start.value)
@@ -367,6 +484,7 @@ export function bindPlan(state,persist,render,toast) {
       }catch(err){
         state.planningDays=before
         e.target.disabled=false
+        if (deleteButton) deleteButton.disabled = !saved || startedAlready()
         toast(err.message,'error')
       }
     }else toast(calculate(rows).error || 'Check numeric entries.','error')

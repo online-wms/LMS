@@ -20,10 +20,15 @@ export async function request(path, method = 'GET', body) {
   return data;
 }
 
-export async function loadSharedState() {
+export async function loadSharedState(prepare = state => state) {
+  await pending;
+  const previousQueue = pending;
   const data = await request('state');
+  if (pending !== previousQueue) throw new Error('A save started during refresh. Please refresh again.');
+  const state = prepare(data.state);
   revision = data.revision;
-  return data.state;
+  saveBlocked = false;
+  return state;
 }
 
 export function saveSharedState(state) {

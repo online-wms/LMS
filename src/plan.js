@@ -3,7 +3,8 @@ import {isTestName} from './exclusions.js'
 import processes from './processes.json'
 import {digest} from './supervisor.js'
 
-export const training = ['IC Training','Receiving Training','Picking/Shipping Training','PIT Training']
+export const training = ['IC Training','Receiving Training','Picking Training','Shipping Training','PIT Training']
+export const legacyTraining = ['IC Training','Receiving Training','Picking/Shipping Training','PIT Training']
 export async function verifyPlanPin(pin) {
   return await digest(pin,'lms-plan-v1') === '250-8-107-164-163-232-38-12-198-164-8-68-157-73-253-96-147-80-30-222-214-152-221-52-143-113-135-98-24-113-238-212'
 }
@@ -64,7 +65,7 @@ export function savePlan(state,site,date,shift,rows,startTime,now=new Date()) {
   const index=state.planningDays.findIndex(p=>[p.site,p.date,p.shift].join('|')===key)
   if(started(state.planningDays[index],now,online)) throw Error('This shift has already started.')
   const plan={site,date,shift,startTime,plannedHours:result.hours,plannedStaff:result.staff,
-    plannedNames:[...new Set(rows.flatMap(r=>(r.assignments||[]).map(a=>a.name.trim())))],tasks:structuredClone(rows),sourceTitle:'Shift Plan',planVersion:1}
+    plannedNames:[...new Set(rows.flatMap(r=>(r.assignments||[]).map(a=>a.name.trim())))],tasks:structuredClone(rows),sourceTitle:'Shift Plan',planVersion:state.planningDays[index]?.planVersion || 2}
   if(index<0) state.planningDays.push(plan)
   else state.planningDays[index]=plan
 }

@@ -82,6 +82,18 @@ test('online accounts share three sites and saved changes have a durable audit l
     changed.state.overrides[key].actualHours = 14;
     await admin('state', 200, 'PUT', changed);
     await user('state', 409, 'PUT', { revision: saved.revision, state });
+    const refreshed = await user('state', 200);
+    assert.equal(refreshed.state.overrides[key].actualHours, 14);
+    refreshed.state.learnedCustomers = { VAN02: [['FX999', 'Example']] };
+    const added = await user('state', 200, 'PUT', refreshed);
+    refreshed.revision = added.revision;
+    delete refreshed.state.learnedCustomers;
+    const deleted = refreshed.state.planningDays.pop();
+    await user('state', 200, 'PUT', refreshed);
+    const remaining = await admin('state', 200);
+    assert.deepEqual(remaining.state.learnedCustomers, { VAN02: [['FX999', 'Example']] });
+    assert.deepEqual(remaining.state.planningDays.map(plan => plan.site), ['CAL01', 'VAN01']);
+    assert.equal(remaining.state.overrides[key].actualHours, 14);
 
     await stop();
     await start('');
@@ -90,7 +102,10 @@ test('online accounts share three sites and saved changes have a durable audit l
     const log = (await restarted('audit', 200)).trim().split('\n').map(JSON.parse);
     assert.ok(log.some(row => row.event === 'login' && row.username === 'Planner'));
     const saves = log.filter(row => row.event === 'workspace_saved');
-    assert.equal(saves.length, 2);
+    assert.equal(saves.length, 4);
+    assert.deepEqual(saves[2].details.additions, [{ site: 'VAN02', code: 'FX999', name: 'Example' }]);
+    assert.equal(saves[3].username, 'Planner');
+    assert.deepEqual(saves[3].details.plans, [{ site: 'VAN02', date, shift: 'Day', before: deleted, after: null }]);
     assert.equal(saves[0].username, 'Planner');
     assert.ok(Number.isFinite(Date.parse(saves[0].timestamp)));
     assert.deepEqual(saves[0].details.plans.map(plan => plan.site), userAccount.sites);

@@ -32,8 +32,8 @@
   [
     "IB",
     "Putaway - Others",
-    "Container / Trailer",
-    0.5
+    "Pallet",
+    20
   ],
   [
     "IC",
@@ -92,7 +92,7 @@
   [
     "OB",
     "Shipping / Trailer Loading",
-    "PLT",
+    "Pallet",
     20
   ]
 ]

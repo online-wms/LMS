@@ -48,6 +48,9 @@ main { min-width:0; }
 .site-switch { display:flex; padding:4px; gap:2px; background:#0b252b; border:1px solid var(--line); border-radius:10px; }
 .site-switch button { color:var(--muted); background:transparent; border:0; border-radius:7px; padding:8px 18px; font-weight:700; font-size:13px; }
 .site-switch button.active { background:var(--mint); color:#06201e; }
+.site-switch #refreshWorkspace { color:var(--mint); border-left:1px solid var(--line); border-radius:0 7px 7px 0; }
+.site-switch #refreshWorkspace:hover { background:var(--line); }
+[data-theme="light"] #planner #deletePlan { color:#a22a20; border-color:#cb8e87; }
 .range-select { color:var(--muted); font-size:12px; display:flex; align-items:center; gap:8px; }
 select,input,textarea { color:#e9f2ef; border:1px solid #2a4a51; background:#091e23; border-radius:8px; padding:9px 10px; outline:none; }
 select:focus,input:focus,textarea:focus { border-color:var(--mint); box-shadow:0 0 0 3px rgba(110,214,188,.12); }
@@ -165,8 +168,15 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 #planner th:nth-child(n+5):nth-child(-n+9){width:68px;text-align:right}
 #planner td{padding:0;background:white;border:solid #c2cbd0;border-width:0 1px 1px 0;color:#15232c}
 #planner td.standard{background:#dce1e4}
+#planner td.plan-note{vertical-align:top;white-space:normal}
+#planner .plan-note textarea{display:block;box-sizing:border-box;width:100%;min-height:36px;padding:8px 6px;border:0;border-radius:0;color:#15232c;background:white;font:inherit;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
+#planner .plan-note textarea:disabled{opacity:1}
 #planner td:first-child,#planner td.num{padding:0 7px;font-weight:600}
 #planner td button{float:right;color:#872b24;border:0;background:transparent}
+#planner td .add-customer{float:none;color:#00675e;padding:5px 8px;font-weight:700}
+#planner #newCustomer form{display:grid;gap:12px}
+#planner #newCustomer label{display:grid;gap:5px}
+#planner #newCustomer [role=alert]:empty{display:none}
 #planner td input,#planner td select{color-scheme:light;color:inherit;font:inherit;width:100%;min-width:0;border:0;padding:8px 6px;background:transparent;border-radius:0}
 #planner td input[inputmode=decimal]{text-align:right;font-variant-numeric:tabular-nums;caret-color:#003e37;color:#10252c;-webkit-text-fill-color:#10252c}
 #planner td input[inputmode=decimal]:not(:read-only):focus{background:#dbfaf2;box-shadow:inset 0 0 0 2px #007967}

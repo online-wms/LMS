@@ -1,6 +1,6 @@
 import {version} from '../package.json'
 import {checkLocked} from '../electron/shiftTime.mjs'
-import {planView,bindPlan,planShifts} from './planView.js'
+import {planView,bindPlan,planShifts,hasPlanDrafts} from './planView.js'
 import {agencyList,workforce} from './agencies.js'
 import {isProduction,isTestName} from './exclusions.js'
 import './styles.css';
@@ -67,7 +67,10 @@ function render() {
       <main>
         <header class="topbar">
           <button class="menu-button" id="menuButton" aria-label="Toggle navigation">☰</button>
-          <div class="site-switch" role="group" aria-label="Warehouse site">${SITES.map(site => `<button data-site="${site}" class="${state.settings.selectedSite === site ? 'active' : ''}">${site}</button>`).join('')}</div>
+          <div class="site-switch" role="group" aria-label="Warehouse site">
+            ${SITES.map(site => `<button data-site="${site}" class="${state.settings.selectedSite === site ? 'active' : ''}">${site}</button>`).join('')}
+            ${online ? '<button id="refreshWorkspace" title="Load the latest shared data">Refresh</button>' : ''}
+          </div>
           <div class="topbar-controls"><label class="shift-select">Shift <select id="shiftSelect"><option>All</option>${planShifts(state).map(s=>'<option>'+escapeHtml(s)+'</option>').join('')}</select></label><label class="range-select">Range <select id="rangeSelect"><option value="14">14 days</option><option value="28">28 days</option><option value="90">90 days</option><option value="all">All history</option></select></label><button class="theme-toggle" id="themeToggle" aria-label="Switch color theme"><span class="theme-icon">${state.settings.theme === 'light' ? '☾' : '☀'}</span><span class="theme-label">${state.settings.theme === 'light' ? 'Dark' : 'Light'}</span></button></div>
         </header>
         <section class="content">${renderView()}</section>
@@ -295,7 +298,30 @@ function lineChart(rows) {
   return `<svg class="line-chart" viewBox="0 0 600 220" role="img" aria-label="Weekly active staff"><line x1="20" y1="180" x2="580" y2="180"/><polyline points="${points}"/><g>${rows.map((r,i)=>`<circle cx="${20+i*(560/Math.max(1,rows.length-1))}" cy="${180-r.active/max*150}" r="5"><title>${dateLabel(r.week)}: ${r.active}</title></circle>`).join('')}</g></svg><div class="chart-labels"><span>${dateLabel(rows[0].week)}</span><strong>Peak ${max}</strong><span>${dateLabel(rows.at(-1).week)}</span></div>`;
 }
 
+async function refreshWorkspace(event) {
+  if ((hasPlanDrafts(state) || editingIncident) &&
+      !confirm('Refresh shared data and discard unsaved plan drafts and event edits across all sites?')) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  button.textContent = 'Refreshing…';
+  app.inert = true;
+  try {
+    const latest = await loadSharedState(raw => normalizeState({ ...raw, settings: state.settings }));
+    state = latest;
+    editingIncident = null;
+    render();
+    showToast('Shared data refreshed.', 'success');
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Refresh';
+    showToast(error.message, 'error');
+  } finally {
+    app.inert = false;
+  }
+}
+
 function bindCommon() {
+  document.querySelector('#refreshWorkspace')?.addEventListener('click', refreshWorkspace);
   bindUpdates(state, VERSION);
   document.querySelector('#signOut')?.addEventListener('click', () => signOut().catch(error => showToast(error.message, 'error')));
   document.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', () => { view = el.dataset.view; editingIncident = null; render(); }));
