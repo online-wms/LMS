@@ -18,4 +18,4 @@ const updates = ['README.md', 'LMS-Guide.md', 'RELEASE_NOTES.md'].map(path => {
 })
 updates.push(['package.json', manifest.replace('"version": "' + version + '"', '"version": "' + next + '"')])
 for (const [path, text] of updates) writeFileSync(path, text)
-console.log('Prepared v' + next + '. Update the release notes and Word copy before publishing.')
+console.log('Prepared v' + next + '. Update RELEASE_NOTES.md before tagging. GitHub generates and attaches the Word copy.')

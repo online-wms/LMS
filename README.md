@@ -14,7 +14,9 @@ Admin can create users and download `lms-audit.jsonl` from Administration. Each 
 
 For each production release, fetch the latest tags with `git fetch origin --tags` and run `pnpm run release:next`. This increments the patch number once, updates the app version and documentation, and refuses to prepare a second version while the first is untagged. Normal builds keep the same version.
 
-Update [the release notes](RELEASE_NOTES.md) and Word copy for the new version. Test and build the app, deploy it, then publish the matching GitHub release and attach the Word file. Verify the running app, tag and notes all show the same version.
+Write [the release notes](RELEASE_NOTES.md) for the team before each release. Replace the previous update with the current date, changes and operating instructions. Keep the versioned title. Use headings (`##`, `###`), paragraphs, bullets (`- `) and bold text. Preview the Word copy with `python scripts/release-notes.py vX.Y.Z release` using python-docx 1.2.0 and the actual version.
+
+Test, build and deploy the app. Push the matching version tag with the release commit. GitHub Actions generates the Word file, attaches it to a draft release, downloads it and verifies the bytes before publishing. Check the workflow and the published download. If an upload fails, rerun the workflow for the same tag. Keep the app, GitHub release and Word file on the same version.
 
 ## Build on Windows
 

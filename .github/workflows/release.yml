@@ -1,0 +1,45 @@
+name: Publish LMS with Word notes
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the notes describe this release
+        run: |
+          previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^)
+          git show "$previous:RELEASE_NOTES.md" > "$RUNNER_TEMP/previous.md"
+          if cmp -s <(tail -n +2 "$RUNNER_TEMP/previous.md") <(tail -n +2 RELEASE_NOTES.md); then
+            echo "::error::Update the release notes beyond the version heading."
+            exit 1
+          fi
+      - name: Generate and verify the Word attachment
+        run: |
+          python3 -m pip install python-docx==1.2.0
+          python3 scripts/release-notes.py "$GITHUB_REF_NAME" "$RUNNER_TEMP"
+      - name: Attach notes before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          file="$RUNNER_TEMP/Online-LMS-$tag-Release-Notes.docx"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --draft --title "Online LMS $tag" --notes-file RELEASE_NOTES.md
+          fi
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          gh release upload "$tag" "$file" --clobber
+          mkdir -p "$RUNNER_TEMP/verified"
+          gh release download "$tag" --pattern "$(basename "$file")" --dir "$RUNNER_TEMP/verified"
+          cmp "$file" "$RUNNER_TEMP/verified/$(basename "$file")"
+          gh release edit "$tag" --draft=false --notes-file RELEASE_NOTES.md
