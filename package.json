@@ -1,12 +1,13 @@
 {
   "name": "staffing-agency-evaluation",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "type": "module",
   "private": true,
   "description": "Offline staffing agency evaluation for CAL01, VAN01 and VAN02",
   "author": "Roger Wang",
   "main": "electron/main.cjs",
   "scripts": {
+    "release:next": "node scripts/next-release.mjs",
     "dev": "vite",
     "build": "vite build --base=./",
     "build:online": "vite build --mode online --outDir dist-online",

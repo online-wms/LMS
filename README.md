@@ -1,4 +1,4 @@
-# LMS v2.2.6
+# LMS v2.2.7
 
 This repository contains the Windows x64 Electron app, the server-backed browser app, Excel generation code, customer and process catalogs, and build and test files. See LICENSE and LMS-Guide.md.
 
@@ -9,6 +9,12 @@ Use Node.js 24 and pnpm 11.25.0. Run `pnpm install --frozen-lockfile`, `pnpm tes
 Set `LMS_DATA_DIR` to a persistent, access-restricted directory outside the deployed code. Set `LMS_ADMIN_PASSWORD` through the host’s secret mechanism on the first start. The server creates `Admin` once and asks for a new password at first sign-in. Subsequent restarts use the account already stored in SQLite. Remove the bootstrap secret after initialization. On WMS-Server, proxy a dedicated private Tailscale HTTPS port to the LMS loopback listener. The listener defaults to `127.0.0.1:3000`. `PORT` selects another backend port. GitHub stores the source and releases. The Node server runs on WMS-Server.
 
 Admin can create users and download `lms-audit.jsonl` from Administration. Each account can open CAL01, VAN01, and VAN02. Saves record the account name and server timestamp in UTC. The log includes before and after values for shifts and daily adjustments and identifies other changed data sections. Concurrent saves check the workspace revision before accepting a change. If a save conflicts, reload the workspace and reapply the rejected change. Back up the SQLite database using SQLite’s backup mechanism or stop the application before copying its database files. The database holds accounts, workforce data, and the audit log.
+
+## Release numbering
+
+For each production release, fetch the latest tags with `git fetch origin --tags` and run `pnpm run release:next`. This increments the patch number once, updates the app version and documentation, and refuses to prepare a second version while the first is untagged. Normal builds keep the same version.
+
+Update [the release notes](RELEASE_NOTES.md) and Word copy for the new version. Test and build the app, deploy it, then publish the matching GitHub release and attach the Word file. Verify the running app, tag and notes all show the same version.
 
 ## Build on Windows
 
@@ -23,7 +29,7 @@ pnpm run build
 pnpm exec electron-builder --win msi --config.electronDist=node_modules/electron/dist
 ~~~
 
-The unsigned installer is release/LMS-v2.2.6-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
+The unsigned installer is release/LMS-v2.2.7-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
 
 ## Development
 
