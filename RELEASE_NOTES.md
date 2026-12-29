@@ -1,35 +1,21 @@
-# Online LMS v2.2.7 release notes
+# Online LMS v2.2.8 release notes
 
-## December 29, 2026 · Clock reports
+## December 29, 2026
 
-### 1. Manage agencies from the dropdown
+### Import operational events without changing shift plans
 
-Open **Clock reports**, confirm the site and open **Agency**. The last two choices are **+ New agency** and **Delete agency**.
+Use **Import events JSON** in **Operational events** or under **Workspace backup** on the Overview page. You can use your existing LMS JSON backup even if it contains older shift plans.
 
-- To add an agency, select **+ New agency**, enter its name and choose **Save**.
-- To remove an obsolete agency, select **Delete agency**, check the site and agency in the dialog, then confirm. The agency disappears from future choices at that site. Existing reports, punches and paid hours stay intact. Other sites are unaffected.
-- To restore it, select **+ New agency** and enter the previous name. LMS reconnects the original reports. The audit log records removals and restorations.
+- Select the JSON file and review the number of new and updated events for each site. The preview covers all sites in the file, regardless of the current filters.
+- Confirm to save the events, or cancel to leave the workspace unchanged.
+- Review the results in **Operational events**. Check the site, agency and shift filters if an event is hidden.
 
-With **Auto-detect agencies** enabled, an import containing both active and deleted agencies asks whether to skip the deleted agencies’ records. Cancel and restore the agency first if those hours belong in the import. If every agency in the file was deleted, LMS stops the import.
+### How the import handles existing records
 
-## Previous update · Planning and attendance
+An event with a matching ID updates the existing entry at that site. A new ID adds an event. For entries without IDs, LMS skips exact matches. Keep the original IDs when correcting events to avoid creating duplicates.
 
-### 2. Updated Shift Plan template
+Events missing from the file remain in LMS. Shift plans, clock reports and daily adjustments stay in place. Invalid entries stop the import before any changes are saved.
 
-New plans use the revised spreadsheet standard for **Putaway - DJI** of **20 pallets per hour**, up from 1.3. Previously saved plans retain their original standards.
+### When to use Restore JSON backup
 
-### 3. Manage customers from the dropdown
-
-**Add customer** and **Delete customer** appear at the bottom of the customer dropdown. Deleting a customer removes it from future choices at that site. Saved plans keep the customer details.
-
-### 4. Add another customer row
-
-The **+ Customer** button below the Shift Plan table still adds a row. Use it to assign work to an existing customer without creating a new customer entry.
-
-### 5. Explain differences between planned and actual hours
-
-In **Planning & time**, the table has more room for **Site notes** and **Admin notes** to the right of **Source**. Record the reason for the gap and any follow-up for each site, date and shift. Text wraps and the fields expand. Leave the field to save.
-
-### 6. Reuse agency names across modules
-
-Clock reports remembers agencies added manually or detected in imports. The same directory supplies **Shared labor pool**, **Staff turnover** and **Operational events**. Use **Refresh** to see changes saved by another user.
+Use **Restore JSON backup** only to replace the full workspace. If the backup conflicts with a started shift plan, LMS offers to import the events alone. Started plans remain locked.

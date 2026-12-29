@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { mergeEvents } from '../src/eventImport.js';
 
 test('online accounts share three sites and saved changes have a durable audit log', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'lms-online-'));
@@ -133,6 +134,17 @@ test('online accounts share three sites and saved changes have a durable audit l
     assert.deepEqual(saves[0].details.plans.map(plan => plan.site), userAccount.sites);
     assert.equal(saves[1].details.adjustments[0].before.actualHours, 12);
     assert.equal(saves[1].details.adjustments[0].after.actualHours, 14);
+    const locked = await restarted('state', 200);
+    locked.state.planningDays.push({site:'CAL01',date:'2020-01-01',shift:'Day',planVersion:1,startTime:'08:00'});
+    await restarted('state', 200, 'PUT', locked);
+    const live = await restarted('state', 200);
+    const backup = {planningDays:[], incidents:[{id:'1',site:'CAL01',date:'2020-01-01',type:'Carrier Issues',details:'Late arrival'}]};
+    await restarted('state', 409, 'PUT', {revision:live.revision,state:{...live.state,...backup}});
+    const { incidents } = mergeEvents(live.state.incidents, backup);
+    await restarted('state', 200, 'PUT', {revision:live.revision,state:{...live.state,incidents}});
+    const imported = await restarted('state', 200);
+    assert.deepEqual(imported.state, {...live.state,incidents});
+    assert.equal(imported.state.incidents[0].details, 'Late arrival');
     await restarted('logout', 200, 'POST');
     await restarted('state', 401);
   } finally {

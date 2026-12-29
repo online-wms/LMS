@@ -1,3 +1,4 @@
+import { mergeEvents } from './eventImport.js';
 import {version} from '../package.json'
 import {checkLocked} from '../electron/shiftTime.mjs'
 import {planView,bindPlan,planShifts,hasPlanDrafts} from './planView.js'
@@ -141,7 +142,7 @@ function overviewView() {
       <article class="panel"><div class="panel-head"><div><h2>Attention required</h2><p>Largest recent hour gaps</p></div></div>${varianceList(days)}</article>
     </div>
     <article class="panel"><div class="panel-head"><div><h2>Daily position</h2><p>Most recent combined records</p></div><button class="text-button" data-view="daily">Open detailed view</button></div>${days.length ? dailyTable([...days].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 7), false) : empty('No daily records are available for this site and date range.')}</article>
-    <article class="panel"><div class="panel-head"><div><h2>${online ? 'Workspace backup' : 'Device backup'}</h2><p>${online ? 'Export shared records or import an existing LMS backup.' : 'Move local records between Windows and PDA devices'}</p></div></div><div class="backup-actions"><button class="secondary" id="exportBackup">Export JSON backup</button><label class="secondary file-button">Restore JSON backup<input type="file" id="restoreBackup" accept=".json,application/json"></label>${online ? '' : '<button class="danger-button" id="resetData">Clear all local data</button>'}</div></article>
+    <article class="panel"><div class="panel-head"><div><h2>${online ? 'Workspace backup' : 'Device backup'}</h2><p>${online ? 'Export shared records or import an existing LMS backup.' : 'Move local records between Windows and PDA devices'}</p></div></div><div class="backup-actions"><button class="secondary" id="exportBackup">Export JSON backup</button>${eventsImportButton()}<label class="secondary file-button">Restore JSON backup<input type="file" id="restoreBackup" accept=".json,application/json"></label>${online ? '' : '<button class="danger-button" id="resetData">Clear all local data</button>'}</div></article>
   `;
 }
 
@@ -243,7 +244,7 @@ function incidentAgencyLabel() {
 function incidentsView() {
   const incidents = filteredIncidents().sort((a,b) => b.date.localeCompare(a.date));
   const performance = incidentPerformance();
-  return `<div class="page-title"><div><p>AGENCY PERFORMANCE LOG</p><h1>Operational events</h1><span>Record facts by site, category, person and responsible agency.</span></div><div class="page-actions"><button class="secondary" id="exportSiteEvents">Download filtered events</button><button class="primary" id="addIncident">＋ Add event</button></div></div>
+  return `<div class="page-title"><div><p>AGENCY PERFORMANCE LOG</p><h1>Operational events</h1><span>Record facts by site, category, person and responsible agency.</span></div><div class="page-actions">${eventsImportButton()}<button class="secondary" id="exportSiteEvents">Download filtered events</button><button class="primary" id="addIncident">＋ Add event</button></div></div>
     <div class="filter-strip"><span>Agency</span>${agencySwitch()}<small>Showing ${escapeHtml(incidentAgencyLabel())} at ${state.settings.selectedSite}</small></div>
     <article class="panel performance-panel"><div class="panel-head"><div><h2>Site performance comparison</h2><p>${escapeHtml(incidentAgencyLabel())} · lower event counts and hours lost indicate better performance</p></div><div class="page-actions"><button class="text-button" id="exportIncidentAnalysis">Download analysis</button><button class="text-button" id="downloadIncidentChart">Download chart</button></div></div>${incidentBarChart(performance)}<div class="performance-metrics">${performance.map(row => `<div><strong>${row.site}</strong><span>${row.total} events · ${row.open} open · ${fmt(row.hoursLost)} hours lost</span></div>`).join('')}</div></article>
     <div class="incident-layout"><article class="panel incident-list"><div class="incident-summary">${INCIDENT_TYPES.map(type => `<div><strong>${incidents.filter(i => i.type === type).length}</strong><span>${type}</span></div>`).join('')}</div>${incidents.length ? `<div class="event-list">${incidents.map(incidentCard).join('')}</div>` : empty(`No ${escapeHtml(incidentAgencyLabel())} events match the selected site and shift.`)}</article><aside class="panel event-form-wrap ${editingIncident ? 'open' : ''}">${incidentForm()}</aside></div>`;
@@ -262,7 +263,7 @@ function incidentBarChart(rows) {
 }
 
 function incidentCard(i) {
-  return `<button class="event-card" data-edit-incident="${i.id}"><span class="severity ${String(i.severity).toLowerCase()}">${escapeHtml(i.severity)}</span><div><strong>${escapeHtml(i.type)}</strong><p>${escapeHtml(i.person || 'No person specified')} · ${escapeHtml(i.agency || 'Agency not specified')}</p><small>${dateLabel(i.date)} · ${escapeHtml(i.shift || 'Shift not specified')} · ${escapeHtml(i.status)}</small></div><span>›</span></button>`;
+  return `<button class="event-card" data-edit-incident="${escapeHtml(i.id)}"><span class="severity ${escapeHtml(String(i.severity).toLowerCase())}">${escapeHtml(i.severity)}</span><div><strong>${escapeHtml(i.type)}</strong><p>${escapeHtml(i.person || 'No person specified')} · ${escapeHtml(i.agency || 'Agency not specified')}</p><small>${dateLabel(i.date)} · ${escapeHtml(i.shift || 'Shift not specified')} · ${escapeHtml(i.status)}</small></div><span>›</span></button>`;
 }
 
 function incidentForm() {
@@ -383,6 +384,7 @@ function bindView() {
   document.querySelector('#downloadIncidentChart')?.addEventListener('click', downloadIncidentChart);
   document.querySelector('#downloadStaffTemplate')?.addEventListener('click', downloadStaffTemplate);
   document.querySelector('#exportBackup')?.addEventListener('click', exportBackup);
+  document.querySelector('#importEvents')?.addEventListener('change', e => restoreBackup(e, true));
   document.querySelector('#restoreBackup')?.addEventListener('change', restoreBackup);
   document.querySelector('#resetData')?.addEventListener('click', resetData);
 }
@@ -521,9 +523,55 @@ function exportBackup() {
   const blob = new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `staffing-evaluation-backup-${new Date().toLocaleDateString('en-CA',{timeZone:'America/Vancouver'})}.json`; a.click(); URL.revokeObjectURL(a.href);
 }
 
-async function restoreBackup(event) {
-  const file = event.target.files[0]; if (!file) return;
-  try { const next = JSON.parse(await file.text()); if (!Array.isArray(next.planningDays) || !Array.isArray(next.incidents)) throw new Error('Invalid backup format.'); const restored=normalizeState(next); checkLocked(state.planningDays,restored.planningDays,new Date(),online); if (online) restored.settings=state.settings; await writeState(restored); state=restored; render(); showToast('Backup restored.','success'); } catch(e) { showToast(e.message,'error'); }
+function eventsImportButton() {
+  return '<label class="secondary file-button">Import events JSON<input type="file" id="importEvents" accept=".json,application/json"></label>';
+}
+
+async function importEvents(data, reason = '') {
+  const { incidents, counts } = mergeEvents(state.incidents, data);
+  if (!counts.size) return showToast('No new or changed operational events.');
+  const preview = [...counts].map(([site, n]) => site + ' — ' + n.added + ' new, ' + n.updated + ' updated').join('\n');
+  if (!confirm(reason + 'Import operational events only?\n\n' + preview +
+    '\n\nMatching IDs update existing events. No events will be deleted. Plans and other records stay unchanged.')) return;
+  app.inert = true;
+  try {
+    await writeState({ ...state, incidents });
+    state.incidents = incidents;
+    render();
+    showToast('Operational events imported. ' + preview, 'success');
+  } finally {
+    app.inert = false;
+  }
+}
+
+async function restoreBackup(event, eventsOnly = false) {
+  const input = event.target;
+  const file = input.files[0];
+  if (!file) return;
+  input.value = '';
+  if (editingIncident) return showToast('Save or close the event editor before importing.', 'error');
+  try {
+    const next = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+    if (eventsOnly || Array.isArray(next) || !Array.isArray(next?.planningDays)) {
+      return await importEvents(next);
+    }
+    if (!Array.isArray(next.incidents)) throw new Error('Invalid backup format.');
+    const restored = normalizeState(next);
+    try {
+      checkLocked(state.planningDays, restored.planningDays, new Date(), online);
+    } catch (error) {
+      if (!next.incidents.length) throw error;
+      return await importEvents(next, 'This backup differs from started plans. Full restore is blocked.\n\n');
+    }
+    if (!confirm('Replace the entire workspace with this backup, including plans, events and clock reports? For events alone, cancel and choose Import events JSON.')) return;
+    if (online) restored.settings = state.settings;
+    await writeState(restored);
+    state = restored;
+    render();
+    showToast('Backup restored.', 'success');
+  } catch (error) {
+    showToast(error instanceof SyntaxError ? 'Invalid JSON. Check the file and try again.' : error.message, 'error');
+  }
 }
 
 async function resetData() {

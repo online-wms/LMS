@@ -1,4 +1,4 @@
-# LMS v2.2.7 for Windows
+# LMS v2.2.8 for Windows
 
 Attendance works offline. Export a JSON backup from Overview before upgrading. The Windows build uses the same local data folder as Staffing Agency Evaluation. Keep backups and timesheets private.
 
