@@ -5,13 +5,14 @@ import {warningLetter} from "./warning.js"
 import {download,prepare,summary,exportStats,mondayOf,today} from './attendance.js'
 import {calculate} from './policy.js'
 import {SITES} from './parsers.js'
-import {siteClock,agencyName,detectAgencies} from './agencies.js'
+import {siteClock,agencyName,detectAgencies,activeAgencies,changeAgency,retiredAgency} from './agencies.js'
 import {isProduction,isTestName} from './exclusions.js'
 
 function current(state){
   const site=state.settings.selectedSite
   const db=siteClock(state,site)
   const agency=db.agencies[db.index]
+  if(!agency) return {site,db,dates:[],people:[]}
   const {report,current:roster,index}=prepare(db,agency,siteMatches(state,site))
   if(report && isTestName(report.dept)) report.dept=''
   const dates=report?Array.from({length:7},(_,i)=>plus(report.week,i)):[]
@@ -25,6 +26,7 @@ export function clockView(state,h){
   const {site,db,agency,report:r,dates,people,index}=current(state)
   const select=(id,label,list,value)=>`<label>${label}<select id="${id}">${list.map(v=>`<option value="${h(v)}" ${value===v?'selected':''}>${h(v)}</option>`).join('')}</select></label>`
   const picked=people.filter(p=>p.include)
+  const choices=activeAgencies(state,site)
   let issues=0,total=0,planned=0,estimated=0,overrides=0,conflicts=0
   const rows=people.map((p,i)=>{
     const lines=dates.map(d=>{
@@ -54,10 +56,15 @@ export function clockView(state,h){
   return `<div class="clock"><div class="page-title"><div><p>ATTENDANCE</p><h1>Clock reports</h1><span>Prepare a Monday–Sunday timesheet from a local clock file.</span></div>
   ${pinRequired?(!db.pin?button('pin','Set supervisor PIN'):'<span>Supervisor PIN enabled</span>'):''}</div>
   <section class="panel"><div class="controls">${select('warehouse','Site',SITES,site)}
-  ${select('agency','Agency',db.agencies.filter(a=>!isTestName(a)),agency)} ${button('addAgency','+ New agency')}
-  ${button('newHire','+ Associate')}
+  <label>Agency<select id="agency">
+    ${agency?'':'<option disabled selected>No active agencies</option>'}
+    ${choices.map(a=>`<option value="${h(a)}" ${a===agency?'selected':''}>${h(a)}</option>`).join('')}
+    <option data-action="add">+ New agency</option>
+    <option data-action="remove" ${agency?'':'disabled'}>Delete agency</option>
+  </select></label>
+  ${agency?button('newHire','+ Associate'):''}
   <label class="clock-option" title="Local rules add named clock departments to this site. Generic departments stay manual."><input type="checkbox" id="autoAgencies" ${db.autoAgencies!==false?'checked':''}> Auto-detect agencies</label>
-  <label class="primary file-button">Upload Standard Report<input id="clockFile" type="file" accept=".xls,.xlsx"></label></div>
+  <label class="primary file-button">Upload Standard Report<input id="clockFile" type="file" accept=".xls,.xlsx" ${agency?'':'disabled'}></label></div>
   ${r?`<div class="controls">${select('dept','Clock department',['',...new Set([...r.people.filter(isProduction).map(p=>p.dept),...(db.roster.some(p=>p.agency===agency&&isProduction(p))?[agency]:[])])],r.dept)}
   ${select('week','Week starting Monday',r.weeks,r.week)} <span>${h(r.file)}<small>${r.from} – ${r.to} · ${weekLabel(r.week)}</small></span></div>`:''}</section>
   ${r?.dept?`<section class="panel"><div class="controls"><div><strong>${picked.length} of ${people.length} selected · ${total.toFixed(2)} h</strong><small>${issues ? issues+" shifts need review. Draft totals exclude these shifts." : "No unresolved shifts in selection."}</small></div>
@@ -67,6 +74,7 @@ export function clockView(state,h){
   <p>Scheduled starts · ${planned} from Shift Plan · ${overrides} confirmed manually · ${estimated} estimated · ${conflicts} conflicting. ${conflicts?'Check names and scheduled starts in Review.':''}</p>
   <p>${r.reviewOnly?(rows?'Showing unresolved shifts '+(picked.length?'for selected associates':'for all associates')+'. Exports keep the full selection.':'No shifts need review in this selection. Clear the filter to see all shifts.'):'Confirm that selected associates belong to '+h(agency)+'. Review missing or repeated punches and two-punch days. +1 means next day.'}</p>
   <div class="scroll"><table><thead><tr><th>Date</th><th>Clock punches</th><th>Paid SoS</th><th>Break min</th><th>EoS</th><th>Paid h</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div></section>`:
+  !agency?'<section class="panel empty">Choose + New agency to add or restore an agency.</section>':
   `<section class="panel empty"><h3>${r?'Choose the clock department for '+h(agency):'No clock report for '+h(agency)+' at '+site}</h3><p>${r?'If the clock uses Company for everyone, select the associates for this agency individually.':'Upload an .xls or .xlsx containing the Attendance Record Report sheet.'}</p></section>`}
   ${r?summary(db,index,r,h).html:''}
   <dialog><form><h2></h2><div></div><b></b><div class="controls"><button type="button" class="secondary">Cancel</button><button class="primary">Save</button></div></form></dialog></div>`
@@ -83,11 +91,17 @@ export function bindClock(state,persist,render,toast){
     const top=root.querySelector('.scroll')?.scrollTop||0
     try{await persist();render();const scroll=document.querySelector('.clock .scroll');if(scroll) scroll.scrollTop=top}catch(e){toast('Could not save. '+e.message,'error')}
   }
-  function ask(title,fields,submit){
+  function ask(title,fields,submit,action='Save',notice=''){
+    form.querySelector('.primary').textContent=action
     form.querySelector('h2').textContent=title
     form.querySelector('b').textContent=''
     const body=form.querySelector('div')
     body.replaceChildren()
+    if(notice){
+      const p=document.createElement('p')
+      p.textContent=notice
+      body.append(p)
+    }
     for(const [text,value='',type='text'] of fields){
       if(type==='password'&&!pinRequired) continue
       const label=document.createElement('label'),input=document.createElement(Array.isArray(type)?'select':'input')
@@ -135,7 +149,17 @@ export function bindClock(state,persist,render,toast){
         case 'periodMode':db.period.mode=el.value;break
         case 'periodStart':if(!el.value)return;db.period.start=el.value;break
         case 'warehouse': state.settings.selectedSite=el.value;break
-        case 'agency': db.index=db.agencies.indexOf(el.value);break
+        case 'agency': {
+          const action=el.selectedOptions[0]?.dataset.action
+          if(!action){db.index=db.agencies.indexOf(el.value);break}
+          el.selectedIndex=agency?activeAgencies(state,site).indexOf(agency):0
+          if(action==='add') ask('New agency · '+site,[['Agency name']],name=>changeAgency(state,site,name),
+            'Save','Enter a previously deleted name to restore its reports.')
+          else ask('Delete agency from '+site,[['Agency',agency,activeAgencies(state,site)]],
+            name=>changeAgency(state,site,name,true),'Delete agency',
+            'Remove this agency from future choices at this site. Previous records and hours will be kept.')
+          return
+        }
         case 'week': r.week=el.value;db.period.start=r.week;break
         case 'dept':
           r.dept=el.value
@@ -149,6 +173,15 @@ export function bindClock(state,persist,render,toast){
           const report=readClock(await file.arrayBuffer())
           if(!root.isConnected) return
           report.file=file.name
+          if(db.autoAgencies!==false){
+            const removed=report.people.filter(p=>retiredAgency(state,site,p.dept))
+            if(removed.length){
+              el.value=''
+              if(removed.length===report.people.length) throw Error('All agencies in this report are deleted. Restore them using + New agency before importing.')
+              if(!confirm('Skip '+removed.length+' records for deleted agencies and import the rest? '+[...new Set(removed.map(p=>p.dept))].join(', '))) return
+              report.people=report.people.filter(p=>!retiredAgency(state,site,p.dept))
+            }
+          }
           const added=detectAgencies(db,report)
           const matches=p=>p.dept.toLowerCase()===agency.toLowerCase()
           if(db.autoAgencies!==false){
@@ -231,11 +264,6 @@ export function bindClock(state,persist,render,toast){
       if(!/^\d{6,12}$/.test(pin)||pin!==repeat) throw Error('Enter matching PINs of 6–12 digits.')
       const salt=crypto.randomUUID()
       db.pin={salt,hash:await digest(pin,salt)}
-    })
-    if(el.id==='addAgency') ask('New agency · '+site,[['Agency name']],name=>{
-      name=agencyName(name)
-      if(!name||db.agencies.some(v=>v.toLowerCase()===name.toLowerCase())) throw Error('Enter a new agency name.')
-      db.index=db.agencies.push(name)-1
     })
     if(el.id==='toggle'){
       const all=people.every(p=>p.include)

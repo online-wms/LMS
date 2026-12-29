@@ -13,28 +13,58 @@ export function agencyName(value){
   return name
 }
 
+const agencyKey=name=>key(normalizeAgency(name))
+export function retiredAgency(state,site,name){
+  return state.retiredAgencies?.[site]?.some(a=>agencyKey(a)===agencyKey(name))||false
+}
+export function activeAgencies(state,site){
+  return state.clocks[site].agencies.filter(a=>!isTestName(a)&&!retiredAgency(state,site,a))
+}
+export function changeAgency(state,site,value,remove=false){
+  const db=siteClock(state,site)
+  const name=remove?value:agencyName(value)
+  if(!name) throw Error('Enter a valid agency name.')
+  const i=db.agencies.findIndex(a=>agencyKey(a)===agencyKey(name))
+  const retired=retiredAgency(state,site,name)
+  if(remove){
+    if(i<0||retired) throw Error('Choose an active agency.')
+    state.retiredAgencies??={}
+    state.retiredAgencies[site]??=[]
+    state.retiredAgencies[site].push(db.agencies[i])
+    siteClock(state,site)
+  }else{
+    if(i>=0&&!retired) throw Error('This agency already exists.')
+    if(retired) state.retiredAgencies[site]=state.retiredAgencies[site].filter(a=>agencyKey(a)!==agencyKey(name))
+    db.index=i<0?db.agencies.push(name)-1:i
+  }
+}
+
 export function siteClock(state,site){
   state.clocks??={}
   const db=state.clocks[site]??={agencies:[],index:0,reports:{}}
   // Existing report keys are numeric positions, so only append new names.
   for(const name of agencyList(state,site)) if(!db.agencies.some(a=>key(a)===key(name))) db.agencies.push(name)
-  if(isTestName(db.agencies[db.index])) db.index=db.agencies.findIndex(a=>!isTestName(a))
+  const active=activeAgencies(state,site)
+  if(!active.includes(db.agencies[db.index])) db.index=db.agencies.indexOf(active[0])
   return db
 }
 
 export function agencyList(state,site){
   const names=new Map()
-  const add=v=>{
+  const add=(v,source)=>{
     const name=agencyName(v)
-    if(name&&!names.has(key(name))) names.set(key(name),name)
+    if(!name||names.has(key(name))) return
+    const sites=site?[site]:SITES.filter(s=>!source||String(source).includes(s))
+    if(sites.length && sites.every(s=>retiredAgency(state,s,name))) return
+    names.set(key(name),name)
   }
-  AGENCIES.forEach(add)
+  AGENCIES.forEach(a=>add(a))
   for(const s of site?[site]:SITES) {
-    state.learnedAgencies?.[s]?.forEach(add)
-    state.clocks?.[s]?.agencies?.forEach(add)
+    state.learnedAgencies?.[s]?.forEach(a=>add(a,s))
+    state.clocks?.[s]?.agencies?.forEach(a=>add(a,s))
   }
   for(const rows of [state.employees,state.incidents,state.weeklyStaff,state.attendance]){
-    for(const row of rows||[]) if(!site||String(row.site||'').includes(site)) add(row.agency)
+    for(const row of rows||[]) if(!site||String(row.site||'').includes(site)) add(row.agency,row.site)
   }
   return [...names.values()]
 }

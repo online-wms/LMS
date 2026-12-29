@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest'
-import {agencyList,detectAgencies,siteClock,workforce} from '../src/agencies.js'
+import {agencyList,detectAgencies,siteClock,workforce,changeAgency} from '../src/agencies.js'
 import {clockView} from '../src/clockView.js'
 import {matchesIncidentFilters,normalizeAgency} from '../src/parsers.js'
 
@@ -15,6 +15,35 @@ it('reuses learned agency names in clock reports and site and shared filters wit
 })
 const person=(dept,id='1')=>({name:'Person '+id,id,dept,include:true,edits:{},approvals:{},days:{[date]:[480,720,750,960],'2026-12-08':[481]}})
 const report=(...people)=>({people,week:date,weeks:[date],dept:people[0].dept,from:date,to:'2026-12-08'})
+it('retires and restores an agency without reindexing reports or losing paid hours',()=>{
+  const site='CAL01',state={settings:{selectedSite:site},learnedAgencies:{CAL01:['Example']}}
+  const db=siteClock(state,site)
+  db.index=3
+  db.reports[3]=report(person('Example'))
+  const before=workforce(state).attendance
+  expect(before.length).toBeGreaterThan(0)
+  const saved=structuredClone(db.reports)
+  changeAgency(state,site,'Example',true)
+  expect(agencyList(state)).not.toContain('Example')
+  expect(clockView(state,String)).not.toContain('value="Example"')
+  expect(workforce(state).attendance).toEqual(before)
+  changeAgency(state,'VAN01','Example')
+  expect(agencyList(state)).toContain('Example')
+  expect(agencyList(state,site)).not.toContain('Example')
+  changeAgency(state,site,'example')
+  expect(db.index).toBe(3)
+  expect(db.reports).toEqual(saved)
+  expect(db.agencies).toHaveLength(4)
+})
+it('allows the last active agency to be removed and a default to be restored',()=>{
+  const state={settings:{selectedSite:'CAL01'}}
+  for(const a of agencyList(state,'CAL01')) changeAgency(state,'CAL01',a,true)
+  const html=clockView(state,String)
+  expect(html).toContain('No active agencies')
+  expect(html).toMatch(/\+ New agency<\/option>\s*<option[^>]*>Delete agency/)
+  changeAgency(state,'CAL01','D.C.')
+  expect(agencyList(state,'CAL01')).toEqual(['DC'])
+})
 it('retains saved indices while registering DC and normalizes variants',()=>{
   const state={clocks:{CAL01:{agencies:['Speedy','Maverick','Example'],index:2,reports:{}}}}
   const db=siteClock(state,'CAL01')

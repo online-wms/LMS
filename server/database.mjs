@@ -94,19 +94,21 @@ function cleanState(raw) {
   return state;
 }
 
-function updateRetiredCustomers(previous = {}, submitted = previous) {
-  if (!record(submitted)) throw new RequestError(400, 'Invalid customer list.');
+function updateRetired(previous = {}, submitted = previous, agency = false) {
+  if (!record(submitted)) throw new RequestError(400, 'Invalid removal list.');
   const changes = [];
   const retired = { ...previous };
   for (const [site, codes] of Object.entries(submitted)) {
     if (!sites.includes(site) || !Array.isArray(codes) ||
-        !codes.every(code => typeof code === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u.test(code))) {
-      throw new RequestError(400, 'Invalid customer removal.');
+        !codes.every(code => typeof code === 'string' && (agency ? code.trim() && code.length <= 120 :
+          /^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u.test(code)))) {
+      throw new RequestError(400, agency ? 'Invalid agency removal.' : 'Invalid customer removal.');
     }
     const before = new Set(previous[site] || []);
     const after = new Set(codes);
-    for (const code of after) if (!before.has(code)) changes.push({ site, code, action: 'removed' });
-    for (const code of before) if (!after.has(code)) changes.push({ site, code, action: 'restored' });
+    const field = agency ? 'name' : 'code';
+    for (const code of after) if (!before.has(code)) changes.push({ site, [field]: code, action: 'removed' });
+    for (const code of before) if (!after.has(code)) changes.push({ site, [field]: code, action: 'restored' });
     retired[site] = [...after];
   }
   return { retired, changes };
@@ -212,10 +214,13 @@ export function openDatabase(directory, initialPassword) {
       const { directory, additions } = updateDirectory(current.state.learnedCustomers, raw.learnedCustomers);
       if (Object.keys(directory).length) state.learnedCustomers = directory;
       if (additions.length) changed.push('learnedCustomers');
-      const { retired, changes: customerChanges } = updateRetiredCustomers(current.state.retiredCustomers, raw.retiredCustomers);
+      const { retired, changes: customerChanges } = updateRetired(current.state.retiredCustomers, raw.retiredCustomers);
       if (Object.keys(retired).length) state.retiredCustomers = retired;
       if (customerChanges.length) changed.push('retiredCustomers');
       const agencyAdditions = rememberAgencies(current.state, state);
+      const { retired: retiredAgencies, changes: agencyChanges } = updateRetired(current.state.retiredAgencies, raw.retiredAgencies, true);
+      if (Object.keys(retiredAgencies).length) state.retiredAgencies = retiredAgencies;
+      if (agencyChanges.length) changed.push('retiredAgencies');
       if (!changed.length) return { revision };
       try {
         checkLocked(current.state.planningDays, state.planningDays, new Date(), true);
@@ -226,7 +231,7 @@ export function openDatabase(directory, initialPassword) {
         new Map(state.planningDays.map(plan => [planKey(plan), plan])));
       const adjustments = changesByKey(new Map(Object.entries(current.state.overrides)), new Map(Object.entries(state.overrides)));
       db.prepare('UPDATE workspace SET revision = ?, data = ? WHERE id=1').run(revision + 1, JSON.stringify(state));
-      audit(user.username, 'workspace_saved', { revision: revision + 1, changed, plans, adjustments, additions, customerChanges, agencyAdditions });
+      audit(user.username, 'workspace_saved', { revision: revision + 1, changed, plans, adjustments, additions, customerChanges, agencyAdditions, agencyChanges });
       return { revision: revision + 1 };
     });
   }

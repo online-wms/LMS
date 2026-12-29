@@ -99,10 +99,12 @@ test('online accounts share three sites and saved changes have a durable audit l
     remaining.state.overrides[dayKey] = notes;
     remaining.state.retiredCustomers = { VAN02: ['FX999'], CAL01: ['FX105'] };
     remaining.state.clocks.CAL01 = { agencies: ['Example Agency'], reports: {}, index: 0 };
+    remaining.state.retiredAgencies = { CAL01: ['Example Agency'] };
     await user('state', 200, 'PUT', remaining);
     const nextWeek = await admin('state', 200);
     nextWeek.state.clocks = {};
     delete nextWeek.state.retiredCustomers;
+    delete nextWeek.state.retiredAgencies;
     await admin('state', 200, 'PUT', nextWeek);
 
     await stop();
@@ -112,6 +114,7 @@ test('online accounts share three sites and saved changes have a durable audit l
     const { state: restored } = await restarted('state', 200);
     assert.deepEqual(restored.overrides[dayKey], notes);
     assert.deepEqual(restored.retiredCustomers, remaining.state.retiredCustomers);
+    assert.deepEqual(restored.retiredAgencies, remaining.state.retiredAgencies);
     assert.deepEqual(restored.learnedAgencies.CAL01, ['Example Agency']);
     assert.deepEqual(restored.planningDays, remaining.state.planningDays);
     const log = (await restarted('audit', 200)).trim().split('\n').map(JSON.parse);
@@ -119,6 +122,7 @@ test('online accounts share three sites and saved changes have a durable audit l
     const saves = log.filter(row => row.event === 'workspace_saved');
     assert.equal(saves.length, 6);
     assert.equal(saves[4].details.customerChanges.length, 2);
+    assert.deepEqual(saves[4].details.agencyChanges, [{site:'CAL01',name:'Example Agency',action:'removed'}]);
     assert.deepEqual(saves[4].details.adjustments[0].after, notes);
     assert.deepEqual(saves[4].details.agencyAdditions, [{site:'CAL01',name:'Example Agency'}]);
     assert.deepEqual(saves[2].details.additions, [{ site: 'VAN02', code: 'FX999', name: 'Example' }]);
