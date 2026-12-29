@@ -43,6 +43,9 @@ function filteredDaily() {
 }
 
 let work
+function sameAgency(left, right) {
+  return normalizeAgency(left).toLowerCase() === normalizeAgency(right).toLowerCase();
+}
 function agencies() {
   return agencyList(state,view==='labor'?null:state.settings.selectedSite)
 }
@@ -167,8 +170,14 @@ function dailyView() {
     <article class="panel daily-panel">${days.length ? dailyTable(days, true) : empty('Create a shift plan and import a clock report to build this reconciliation.', 'Open Shift Plan')}</article>`;
 }
 
+function varianceNote(day, field, label) {
+  return `<td class="variance-note"><textarea rows="2" maxlength="10000" data-day="${escapeHtml(day.date)}"
+    data-shift="${escapeHtml(day.shift)}" data-field="${field}"
+    aria-label="${label} ${escapeHtml(day.date)} ${escapeHtml(day.shift)}">${escapeHtml(day[field])}</textarea></td>`;
+}
+
 function dailyTable(days, editable) {
-  return `<div class="table-scroll"><table><thead><tr><th>Date</th><th>Shift</th><th class="num">Planned hours</th><th class="num">Actual hours</th><th class="num">Hours gap</th><th class="num">Planned staff</th><th class="num">Actual staff</th><th class="num">Staff gap</th>${editable ? '<th>Source</th>' : ''}</tr></thead><tbody>${days.map(d => `<tr><td><strong>${dateLabel(d.date)}</strong><small>${d.site}</small></td><td><span class="shift-badge ${escapeHtml(String(d.shift).toLowerCase())}">${escapeHtml(d.shift || 'Unspecified')}</span></td>${editable && !d.planVersion ? editCell(d,'plannedHours',1) : numberCell(d.plannedHours)}${editable ? editCell(d,'actualHours',1) : numberCell(d.actualHours)}<td class="num"><span class="pill ${d.hourGap < 0 ? 'warn' : d.hourGap > 0 ? 'danger' : 'ok'}">${signed(d.hourGap)}</span></td>${editable && !d.planVersion ? editCell(d,'plannedStaff',0) : numberCell(d.plannedStaff,0)}${editable ? editCell(d,'actualStaff',0) : numberCell(d.actualStaff,0)}<td class="num"><span class="pill ${d.staffGap < 0 ? 'warn' : d.staffGap > 0 ? 'danger' : 'ok'}">${signed(d.staffGap,0)}</span></td>${editable ? `<td><span class="source-tags">${d.tasks?.length ? 'Plan' : ''}${d.actualNames?.length ? ' Time' : ''}</span></td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-scroll"><table><thead><tr><th>Date</th><th>Shift</th><th class="num">Planned hours</th><th class="num">Actual hours</th><th class="num">Hours gap</th><th class="num">Planned staff</th><th class="num">Actual staff</th><th class="num">Staff gap</th>${editable ? '<th>Source</th><th class="note-heading">Site notes</th><th class="note-heading">Admin notes</th>' : ''}</tr></thead><tbody>${days.map(d => `<tr><td><strong>${dateLabel(d.date)}</strong><small>${d.site}</small></td><td><span class="shift-badge ${escapeHtml(String(d.shift).toLowerCase())}">${escapeHtml(d.shift || 'Unspecified')}</span></td>${editable && !d.planVersion ? editCell(d,'plannedHours',1) : numberCell(d.plannedHours)}${editable ? editCell(d,'actualHours',1) : numberCell(d.actualHours)}<td class="num"><span class="pill ${d.hourGap < 0 ? 'warn' : d.hourGap > 0 ? 'danger' : 'ok'}">${signed(d.hourGap)}</span></td>${editable && !d.planVersion ? editCell(d,'plannedStaff',0) : numberCell(d.plannedStaff,0)}${editable ? editCell(d,'actualStaff',0) : numberCell(d.actualStaff,0)}<td class="num"><span class="pill ${d.staffGap < 0 ? 'warn' : d.staffGap > 0 ? 'danger' : 'ok'}">${signed(d.staffGap,0)}</span></td>${editable ? `<td><span class="source-tags">${d.tasks?.length ? 'Plan' : ''}${d.actualNames?.length ? ' Time' : ''}</span></td>${varianceNote(d,'siteNotes','Site notes')}${varianceNote(d,'adminNotes','Admin notes')}` : ''}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function numberCell(value, digits=1) { return `<td class="num">${fmt(value,digits)}</td>`; }
@@ -205,12 +214,12 @@ function sharedLaborPool() {
 function laborPoolView() {
   const all = sharedLaborPool();
   const agency = state.settings.selectedAgency;
-  const rows = all.filter(person => agency === 'All' || person.agencies.includes(agency));
+  const rows = all.filter(person => agency === 'All' || person.agencies.some(name => sameAgency(name, agency)));
   const multiSite = rows.filter(person => person.sites.length > 1).length;
-  const fixedRows = [...(state.weeklyStaff || []).filter(isProduction)].filter(row => agency === 'All' || row.agency === agency).sort((a,b) => b.week.localeCompare(a.week));
+  const fixedRows = [...(state.weeklyStaff || []).filter(isProduction)].filter(row => agency === 'All' || sameAgency(row.agency, agency)).sort((a,b) => b.week.localeCompare(a.week));
   return `<div class="page-title"><div><p>SHARED WORKFORCE</p><h1>Labor pool by staffing agency</h1><span>One associate record can be assigned across CAL01, VAN01 and VAN02.</span></div><label class="primary file-button">Upload weekly fixed staff<input type="file" data-import="weeklyStaff" accept=".xlsx,.xls"></label></div>
     ${agencySwitch()}
-    <div class="kpi-grid labor-kpis">${kpi('Visible associates',rows.length,agency === 'All' ? 'All staffing agencies' : escapeHtml(agency),'neutral')}${agencies().map(a=>kpi(escapeHtml(a),all.filter(p=>p.agencies.includes(a)).length,'Shared associate records','neutral')).join('')}${kpi('Multi-site',multiSite,'Worked at more than one site','good')}</div>
+    <div class="kpi-grid labor-kpis">${kpi('Visible associates',rows.length,agency === 'All' ? 'All staffing agencies' : escapeHtml(agency),'neutral')}${agencies().map(a=>kpi(escapeHtml(a),all.filter(p=>p.agencies.some(name => sameAgency(name, a))).length,'Shared associate records','neutral')).join('')}${kpi('Multi-site',multiSite,'Worked at more than one site','good')}</div>
     <article class="panel"><div class="panel-head"><div><h2>Weekly fixed staffing</h2><p>Uploaded baseline used for site attrition calculations</p></div><button class="text-button" id="downloadStaffTemplate">Download upload template</button></div>${fixedRows.length ? `<div class="table-scroll"><table><thead><tr><th>Week of</th><th>Site</th><th>Agency</th><th>Shift</th><th class="num">Fixed staff</th></tr></thead><tbody>${fixedRows.slice(0,30).map(row => `<tr><td>${dateLabel(row.week)}</td><td>${row.site}</td><td>${escapeHtml(row.agency)}</td><td>${escapeHtml(row.shift)}</td><td class="num">${row.fixedStaff}</td></tr>`).join('')}</tbody></table></div>` : empty('Upload a weekly fixed-staff workbook to establish the attrition denominator.')}</article>
     <article class="panel"><div class="panel-head"><div><h2>Associate directory</h2><p>Agency, site and shift assignments consolidated from master data and clock reports</p></div></div>${rows.length ? `<div class="table-scroll"><table class="labor-table"><thead><tr><th>Associate</th><th>Agency</th><th>Sites worked</th><th>Shifts</th><th>Position</th><th class="num">Historical hours</th><th>Last worked</th></tr></thead><tbody>${rows.map(p=>`<tr><td><strong>${escapeHtml(p.name)}</strong></td><td>${p.agencies.map(a=>`<span class="agency-badge ${escapeHtml(a.toLowerCase())}">${escapeHtml(a)}</span>`).join(' ') || 'Unspecified'}</td><td>${p.sites.map(s=>`<span class="site-chip">${s}</span>`).join(' ') || 'Not assigned'}</td><td>${p.shifts.join(', ') || '—'}</td><td>${escapeHtml(p.positions.join(', ') || '—')}</td><td class="num">${fmt(p.hours)}</td><td>${p.lastWorked ? dateLabel(p.lastWorked) : 'Master list only'}</td></tr>`).join('')}</tbody></table></div>` : empty('No associates match this staffing agency.')}</article>`;
 }
@@ -271,8 +280,8 @@ function incidentForm() {
 }
 
 function turnoverView() {
-  const rawSeries = turnoverByWeek(work.attendance).filter(w => w.site === state.settings.selectedSite && (state.settings.selectedShift === 'All' || w.shift === state.settings.selectedShift) && (state.settings.selectedAgency === 'All' || w.agency === state.settings.selectedAgency));
-  const fixedSeries = (state.weeklyStaff || []).filter(isProduction).filter(w => w.site === state.settings.selectedSite && (state.settings.selectedShift === 'All' || w.shift === state.settings.selectedShift) && (state.settings.selectedAgency === 'All' || w.agency === state.settings.selectedAgency));
+  const rawSeries = turnoverByWeek(work.attendance).filter(w => w.site === state.settings.selectedSite && (state.settings.selectedShift === 'All' || w.shift === state.settings.selectedShift) && (state.settings.selectedAgency === 'All' || sameAgency(w.agency, state.settings.selectedAgency)));
+  const fixedSeries = (state.weeklyStaff || []).filter(isProduction).filter(w => w.site === state.settings.selectedSite && (state.settings.selectedShift === 'All' || w.shift === state.settings.selectedShift) && (state.settings.selectedAgency === 'All' || sameAgency(w.agency, state.settings.selectedAgency)));
   const weeks = new Map();
   for (const row of rawSeries) {
     const current = weeks.get(row.week) || { site: row.site, week: row.week, active: 0, starts: 0, exits: 0, fixedStaff: 0 };
@@ -284,7 +293,7 @@ function turnoverView() {
     current.fixedStaff += Number(row.fixedStaff || 0); weeks.set(row.week,current);
   }
   const series = [...weeks.values()].map(row => ({ ...row, attritionRate: row.fixedStaff ? row.exits / row.fixedStaff : null })).sort((a,b)=>a.week.localeCompare(b.week));
-  const employees = sharedLaborPool().filter(e => e.sites.includes(state.settings.selectedSite) && (state.settings.selectedAgency === 'All' || e.agencies.includes(state.settings.selectedAgency)));
+  const employees = sharedLaborPool().filter(e => e.sites.includes(state.settings.selectedSite) && (state.settings.selectedAgency === 'All' || e.agencies.some(name => sameAgency(name, state.settings.selectedAgency))));
   const inactive = state.employees.filter(isProduction).filter(e => !e.site && /left|disqualified|terminated|inactive/i.test(e.notes));
   const recent = series.slice(-12);
   const latestWithFixed = [...series].reverse().find(row => row.fixedStaff > 0);
@@ -350,6 +359,20 @@ function bindView() {
   if(view==='clock') bindClock(state,persist,render,showToast);
   document.querySelectorAll('[data-import]').forEach(input => input.addEventListener('change', handleImport));
   document.querySelectorAll('.editable-cell input').forEach(input => input.addEventListener('change', handleOverride));
+  document.querySelectorAll('.variance-note textarea').forEach(input => {
+    const resize = () => {
+      input.style.height = 'auto';
+      input.style.height = (input.scrollHeight + 2) + 'px';
+    };
+    resize();
+    input.addEventListener('input', resize);
+    let lastValue = input.value;
+    input.addEventListener('blur', event => {
+      if (input.value === lastValue) return;
+      lastValue = input.value;
+      handleOverride(event);
+    });
+  });
   document.querySelector('#addIncident')?.addEventListener('click', () => { editingIncident = 'new'; render(); });
   document.querySelector('#closeIncident')?.addEventListener('click', () => { editingIncident = null; render(); });
   document.querySelectorAll('[data-edit-incident]').forEach(el => el.addEventListener('click', () => { editingIncident = el.dataset.editIncident; render(); }));
@@ -383,10 +406,24 @@ async function handleImport(event) {
 }
 
 async function handleOverride(event) {
-  const key = `${state.settings.selectedSite}|${event.target.dataset.day}|${event.target.dataset.shift}`;
-  state.overrides[key] = { ...(state.overrides[key] || {}), [event.target.dataset.field]: Number(event.target.value) };
-  try { await persist(); render(); showToast('Daily adjustment saved.','success'); }
-  catch (error) { showToast(error.message, 'error'); }
+  const input = event.target;
+  const { day, shift, field } = input.dataset;
+  const key = `${state.settings.selectedSite}|${day}|${shift}`;
+  const isNote = input.tagName === 'TEXTAREA';
+  const previous = state.overrides[key];
+  const next = { ...previous, [field]: isNote ? input.value : Number(input.value) };
+  state.overrides[key] = next;
+  try {
+    await persist();
+    if (!isNote && input.isConnected) render();
+    showToast(isNote ? 'Note saved.' : 'Daily adjustment saved.', 'success');
+  } catch (error) {
+    if (state.overrides[key] === next) {
+      if (previous) state.overrides[key] = previous;
+      else delete state.overrides[key];
+    }
+    showToast(error.message, 'error');
+  }
 }
 
 async function saveIncident(event) {

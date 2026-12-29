@@ -73,6 +73,14 @@ export function planView(state,html) {
       <button class="primary" value="done">Apply</button>
     </form></dialog>
 
+    <dialog id="retireCustomer"><form>
+      <h2>Delete customer from ${escape(site)}</h2>
+      <label>Customer <select required></select></label>
+      <p>Remove this customer from future choices at this site. Saved plans keep their customer details.</p>
+      <p role="alert"></p>
+      <button type="button" class="secondary">Cancel</button>
+      <button type="submit" class="danger-button">Delete customer</button>
+    </form></dialog>
     <dialog id="newCustomer"><form>
       <h2>Add customer to ${escape(site)}</h2>
       <label>Customer code <input name="code" required maxlength="40" autocomplete="off"></label>
@@ -94,7 +102,9 @@ export function bindPlan(state,persist,render,toast) {
   const existing=state.planningDays.find(p=>[p.site,p.date,p.shift].join('|')===key)
   const legacy=existing?.planVersion===1
   const labels=legacy ? legacyLabels : currentLabels
-  const directory=()=>[...customers[site],...(state.learnedCustomers?.[site] || [])]
+  const allCustomers=()=>[...customers[site],...(state.learnedCustomers?.[site] || [])]
+  const retired=()=>state.retiredCustomers?.[site] || []
+  const directory=()=>allCustomers().filter(([code])=>!retired().includes(code))
   if(started(existing,new Date(),online)) cache.delete(key)
   const rows=cache.get(key)?.rows || (existing?.planVersion ? structuredClone(existing.tasks) : newPlan())
   // Empty editors are temporary. Keep partially entered names and start times.
@@ -195,9 +205,13 @@ export function bindPlan(state,persist,render,toast) {
         if(noteFields.includes(k)) return `<td class="plan-note"><textarea rows="1" ${attr}>${value}</textarea></td>`
         if(k==='process' && ['Customer','Training'].includes(r.group)){
           const options=r.group==='Training' ? [...(legacy ? legacyTraining : training)] : directory().map(c=>c.join(' · '))
-          if(r.process && !options.includes(r.process)) options.push(r.process)
-          return `<td><select ${attr}><option value="">Choose ${r.group.toLowerCase()}…</option>${options.map(v=>`<option ${v===r.process?'selected':''}>${escape(v)}</option>`).join('')}</select>
-            ${r.group==='Customer' ? `<button type="button" class="add-customer" data-customer="${i}">+ New customer</button>` : ''}</td>`
+          const historical=r.process && !options.includes(r.process)
+          const actions=r.group==='Customer' ? `<option data-action="add">Add customer</option>
+            <option data-action="delete" ${options.length?'':'disabled'}>Delete customer</option>` : ''
+          return `<td><select ${attr}><option value="">Choose ${r.group.toLowerCase()}…</option>
+            ${historical?`<option selected hidden>${escape(r.process)}</option>`:''}
+            ${options.map(v=>`<option ${v===r.process?'selected':''}>${escape(v)}</option>`).join('')}
+            ${actions}</select></td>`
         }
         const standard=!custom && ['process','sub','unit','uph'].includes(k)
         const numeric=['volume','actual','uph'].includes(k)
@@ -239,6 +253,13 @@ export function bindPlan(state,persist,render,toast) {
     find('.plan-summary').innerHTML=`<span>Total Hours <b>${fmt(result.hours)}</b></span><span>Actual <b>${fmt(result.actual)}</b></span><span>Total Gap <b>${fmt(result.gap)}</b></span><span>Total H/C <b>${result.staff}</b></span><small>${escape(result.error||[...notes].join(" · "))}</small>`
   }
   function commitInput(el){
+    const action=el.selectedOptions?.[0]?.dataset.action
+    if(action){
+      const index=el.closest('tr').sectionRowIndex
+      el.value=rows[index].process || ''
+      if(!startedAlready()) openCustomerDialog(action,index)
+      return
+    }
     if(el.dataset.field && !el.disabled && !startedAlready()){
       const person=rows[el.closest('tr').sectionRowIndex].assignments[el.dataset.slot]
       person[el.dataset.field]=el.value.trim()
@@ -320,6 +341,54 @@ export function bindPlan(state,persist,render,toast) {
   const customerForm=customerDialog.querySelector('form')
   const customerError=customerForm.querySelector('[role=alert]')
   let customerRow
+  const retireDialog=find('#retireCustomer')
+  const retireForm=retireDialog.querySelector('form')
+  const retirePicker=retireForm.querySelector('select')
+  const retireError=retireForm.querySelector('[role=alert]')
+  function openCustomerDialog(action,index){
+    customerRow=index
+    if(action==='add'){
+      customerForm.reset()
+      customerError.textContent=''
+      customerDialog.showModal()
+      return
+    }
+    retireError.textContent=''
+    retirePicker.replaceChildren(new Option('Choose customer…',''),...directory().map(entry=>new Option(entry.join(' · '),entry[0])))
+    const selected=directory().find(entry=>entry.join(' · ')===rows[index].process)
+    retirePicker.value=selected?.[0] || ''
+    retireDialog.showModal()
+  }
+  async function saveDirectory(dialog,learnedCustomers,retiredCustomers){
+    const previous={learnedCustomers:state.learnedCustomers,retiredCustomers:state.retiredCustomers}
+    Object.assign(state,{learnedCustomers,retiredCustomers})
+    dialog.inert=true
+    dialog.oncancel=e=>e.preventDefault()
+    try {
+      await persist()
+      return true
+    } catch(error){
+      Object.assign(state,previous)
+      dialog.querySelector('[role=alert]').textContent=error.message
+      return false
+    } finally {
+      dialog.inert=false
+      dialog.oncancel=null
+    }
+  }
+  retireForm.querySelector('[type=button]').onclick=()=>retireDialog.close()
+  retireForm.onsubmit=async event=>{
+    event.preventDefault()
+    if(startedAlready()) return freeze()
+    const code=retirePicker.value
+    if(!code || retired().includes(code)) return
+    const next={...state.retiredCustomers,[site]:[...retired(),code]}
+    if(!await saveDirectory(retireDialog,state.learnedCustomers,next)) return
+    retireDialog.close()
+    if(!root.isConnected || startedAlready()) return
+    draw()
+    toast(`${code} removed from the ${site} list.`,'success')
+  }
   customerForm.querySelector('[type=button]').onclick=()=>customerDialog.close()
   customerForm.onsubmit=async event=>{
     event.preventDefault()
@@ -331,43 +400,26 @@ export function bindPlan(state,persist,render,toast) {
       customerError.textContent='Enter a customer name and a code using letters, numbers, dots, hyphens, underscores or slashes.'
       return
     }
-    const match=directory().find(([id])=>id.toUpperCase()===code)
+    const match=allCustomers().find(([id])=>id.toUpperCase()===code)
     if(match && match[1].toLowerCase()!==name.toLowerCase()){
       customerError.textContent=`${code} already belongs to ${match[1]} at ${site}.`
       return
     }
     const customer=match || [code,name]
-    if(!match){
-      const previous=state.learnedCustomers
-      state.learnedCustomers={...previous,[site]:[...(previous?.[site] || []),customer]}
-      customerForm.inert=true
-      customerDialog.oncancel=e=>e.preventDefault()
-      try {
-        await persist()
-      } catch(error){
-        state.learnedCustomers=previous
-        customerError.textContent=error.message
-        return
-      } finally {
-        customerForm.inert=false
-        customerDialog.oncancel=null
-      }
+    const restoring=retired().includes(code)
+    if(!match || restoring){
+      const learned=match ? state.learnedCustomers : {...state.learnedCustomers,[site]:[...(state.learnedCustomers?.[site] || []),customer]}
+      const hidden=restoring ? {...state.retiredCustomers,[site]:retired().filter(id=>id!==code)} : state.retiredCustomers
+      if(!await saveDirectory(customerDialog,learned,hidden)) return
     }
     customerDialog.close()
     if(!root.isConnected || startedAlready()) return
     rows[customerRow].process=customer.join(' · ')
     dirty()
     draw()
-    toast(match ? 'Existing customer selected.' : 'Customer added to the site list.', 'success')
+    toast(restoring ? 'Customer restored.' : match ? 'Existing customer selected.' : 'Customer added to the site list.', 'success')
   }
   tbody.onclick=e=>{
-    if(e.target.dataset.customer!=null && !startedAlready()){
-      customerRow=Number(e.target.dataset.customer)
-      customerForm.reset()
-      customerError.textContent=''
-      customerDialog.showModal()
-      return
-    }
     if(e.target.tagName==='TD') e.target.querySelector('input:not([readonly]):not(:disabled),textarea:not(:disabled)')?.focus()
     const {assign,drop}=e.target.dataset
     if(assign!=null || drop!=null){

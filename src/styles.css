@@ -92,6 +92,15 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 .pill { display:inline-block; min-width:57px; padding:4px 7px; border-radius:16px; font-weight:700; text-align:center; font-size:11px; }.pill.warn { color:var(--gold); background:rgba(240,199,94,.1); }.pill.danger { color:var(--red); background:rgba(244,127,120,.1); }.pill.ok { color:var(--mint); background:rgba(110,214,188,.1); }
 .empty { min-height:230px; padding:35px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }.empty-symbol { width:44px;height:44px;display:grid;place-items:center;border:1px dashed #38616a;border-radius:50%;color:var(--mint);font-size:23px}.empty h3{margin:14px 0 4px}.empty p{margin:0 0 16px;color:var(--muted);max-width:440px}.empty .primary{min-width:auto}.daily-panel .empty{min-height:420px}
 .editable-cell input { width:84px; padding:7px; text-align:right; }.source-tags { color:var(--mint); font-size:11px; }
+.content:has(.daily-panel) { max-width:1900px; }
+.daily-panel table { min-width:1120px; }
+.daily-panel :is(th,td) { padding:10px 8px; }
+.daily-panel :is(th,td):first-child { padding-left:16px; white-space:nowrap; }
+.daily-panel :is(th,td):last-child { padding-right:16px; }
+.daily-panel th.num { max-width:90px; white-space:normal; line-height:1.45; }
+.daily-panel .editable-cell input { width:74px; }
+.daily-panel .note-heading { width:19%; min-width:170px; }
+.variance-note textarea { display:block; width:100%; min-height:54px; line-height:1.4; padding:7px 9px; resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; }
 .incident-layout { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(350px,.75fr); gap:14px; align-items:start; }.incident-summary { display:grid; grid-template-columns:repeat(4,1fr); border-bottom:1px solid var(--line); }.incident-summary div { padding:15px; border-right:1px solid var(--line); }.incident-summary strong,.incident-summary span{display:block}.incident-summary strong{font:700 22px Manrope}.incident-summary span{margin-top:4px;color:var(--muted);font-size:10px}.event-list{padding:8px}.event-card{width:100%;display:grid;grid-template-columns:auto 1fr auto;gap:13px;align-items:center;text-align:left;padding:14px;border:0;border-bottom:1px solid #1d3b41;color:inherit;background:transparent}.event-card:hover{background:#123039}.event-card strong,.event-card p,.event-card small{display:block;margin:0}.event-card p{color:#aebfbe;margin:5px 0;font-size:12px}.event-card small{color:var(--muted)}.severity{padding:5px 8px;border-radius:20px;background:#1d3f44;font-size:9px;text-transform:uppercase;font-weight:700}.severity.high,.severity.critical{background:rgba(244,127,120,.14);color:var(--red)}.severity.moderate{background:rgba(240,199,94,.12);color:var(--gold)}
 .site-performance-chart{padding:25px 24px 12px;display:grid;gap:20px}.site-performance-row{display:grid;grid-template-columns:64px 1fr 36px;gap:13px;align-items:center}.site-performance-row strong,.site-performance-row b{font:700 13px Manrope}.site-performance-row b{text-align:right;color:var(--mint)}.site-performance-track{height:22px;border-radius:6px;background:#16363d;overflow:hidden}.site-performance-track i{display:block;height:100%;min-width:2px;border-radius:6px;background:linear-gradient(90deg,var(--mint),var(--blue))}.performance-metrics{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}.performance-metrics div{padding:16px 22px;border-right:1px solid var(--line)}.performance-metrics div:last-child{border:0}.performance-metrics strong,.performance-metrics span{display:block}.performance-metrics span{margin-top:4px;color:var(--muted);font-size:11px}
 .event-form-wrap { position:sticky; top:90px; }.close-form{border:0;background:transparent;color:var(--muted);font-size:24px}.event-form-wrap form{padding:20px;display:grid;gap:14px}.event-form-wrap label{display:grid;gap:6px;color:#94aaac;font-size:11px;font-weight:700}.form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.form-actions{display:flex;justify-content:space-between;margin-top:6px}
@@ -104,7 +113,7 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 
 .shift-badge,.agency-badge,.site-chip { display:inline-block; border-radius:20px; padding:4px 8px; font-size:10px; font-weight:800; white-space:nowrap; }
 .shift-badge.day { color:#153b31; background:#8de1ca; }.shift-badge.night { color:#eef3ff; background:#596ea8; }.shift-badge.unspecified { color:var(--muted); background:var(--panel2); }
-.agency-switch { display:flex; gap:5px; margin:-8px 0 18px; padding:4px; width:max-content; border:1px solid var(--line); background:var(--panel); border-radius:10px; }
+.agency-switch { display:flex; flex-wrap:wrap; gap:5px; margin:-8px 0 18px; padding:4px; width:max-content; max-width:100%; border:1px solid var(--line); background:var(--panel); border-radius:10px; }
 .agency-switch button { border:0; border-radius:7px; padding:9px 18px; color:var(--muted); background:transparent; font-weight:800; }
 .agency-switch button.active { color:#06201e; background:var(--mint); }
 .filter-strip { display:flex; align-items:center; gap:10px; margin:-8px 0 18px; color:var(--muted); }
@@ -178,10 +187,11 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 #planner .plan-note textarea:disabled{opacity:1}
 #planner td:first-child,#planner td.num{padding:0 7px;font-weight:600}
 #planner td button{float:right;color:#872b24;border:0;background:transparent}
-#planner td .add-customer{float:none;color:#00675e;padding:5px 8px;font-weight:700}
-#planner #newCustomer form{display:grid;gap:12px}
-#planner #newCustomer label{display:grid;gap:5px}
-#planner #newCustomer [role=alert]:empty{display:none}
+#planner :is(#newCustomer,#retireCustomer) form{display:grid;gap:12px;max-width:min(360px,75vw)}
+#planner :is(#newCustomer,#retireCustomer) label{display:grid;gap:5px}
+#planner :is(#newCustomer,#retireCustomer) [role=alert]:empty{display:none}
+#planner #retireCustomer select{width:100%;min-width:0}
+#planner #retireCustomer p{margin:0;line-height:1.5}
 #planner td input,#planner td select{color-scheme:light;color:inherit;font:inherit;width:100%;min-width:0;border:0;padding:8px 6px;background:transparent;border-radius:0}
 #planner td input[inputmode=decimal]{text-align:right;font-variant-numeric:tabular-nums;caret-color:#003e37;color:#10252c;-webkit-text-fill-color:#10252c}
 #planner td input[inputmode=decimal]:not(:read-only):focus{background:#dbfaf2;box-shadow:inset 0 0 0 2px #007967}

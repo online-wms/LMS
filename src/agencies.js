@@ -17,7 +17,7 @@ export function siteClock(state,site){
   state.clocks??={}
   const db=state.clocks[site]??={agencies:[],index:0,reports:{}}
   // Existing report keys are numeric positions, so only append new names.
-  for(const name of AGENCIES) if(!db.agencies.some(a=>key(a)===key(name))) db.agencies.push(name)
+  for(const name of agencyList(state,site)) if(!db.agencies.some(a=>key(a)===key(name))) db.agencies.push(name)
   if(isTestName(db.agencies[db.index])) db.index=db.agencies.findIndex(a=>!isTestName(a))
   return db
 }
@@ -29,7 +29,10 @@ export function agencyList(state,site){
     if(name&&!names.has(key(name))) names.set(key(name),name)
   }
   AGENCIES.forEach(add)
-  for(const s of site?[site]:SITES) state.clocks?.[s]?.agencies?.forEach(add)
+  for(const s of site?[site]:SITES) {
+    state.learnedAgencies?.[s]?.forEach(add)
+    state.clocks?.[s]?.agencies?.forEach(add)
+  }
   for(const rows of [state.employees,state.incidents,state.weeklyStaff,state.attendance]){
     for(const row of rows||[]) if(!site||String(row.site||'').includes(site)) add(row.agency)
   }

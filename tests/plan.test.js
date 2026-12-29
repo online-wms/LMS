@@ -7,6 +7,7 @@ test('site directories and standards are independent',()=>{
   expect(Object.values(customers).map(c=>c.length)).toEqual([11,17,14])
   expect(customers.VAN02.at(-1)[0]).toBe('XYMY0024')
   const rows=newPlan()
+  expect(rows[4]).toMatchObject({process:'Putaway - DJI',unit:'Pallet',uph:20})
   rows[0].uph=3
   expect(newPlan()[0].uph).toBe(.5)
   expect(calculate(newPlan())).toMatchObject({hours:0,staff:0,gap:0,error:''})

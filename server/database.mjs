@@ -82,12 +82,58 @@ function cleanState(raw) {
   for (const [key, value] of Object.entries(state.overrides)) {
     const [site, date, shift, extra] = key.split('|');
     const validFields = ['plannedHours', 'plannedStaff', 'actualHours', 'actualStaff'];
+    const validAdjustment = ([field, amount]) => {
+      if (field === 'siteNotes' || field === 'adminNotes') return typeof amount === 'string' && amount.length <= 10000;
+      return validFields.includes(field) && Number.isFinite(amount) && amount >= 0;
+    };
     if (!sites.includes(site) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !shift || extra !== undefined
-      || !record(value) || !Object.entries(value).every(([field, amount]) => validFields.includes(field) && Number.isFinite(amount) && amount >= 0)) {
+      || !record(value) || !Object.entries(value).every(validAdjustment)) {
       throw new RequestError(400, 'Invalid daily adjustment.');
     }
   }
   return state;
+}
+
+function updateRetiredCustomers(previous = {}, submitted = previous) {
+  if (!record(submitted)) throw new RequestError(400, 'Invalid customer list.');
+  const changes = [];
+  const retired = { ...previous };
+  for (const [site, codes] of Object.entries(submitted)) {
+    if (!sites.includes(site) || !Array.isArray(codes) ||
+        !codes.every(code => typeof code === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u.test(code))) {
+      throw new RequestError(400, 'Invalid customer removal.');
+    }
+    const before = new Set(previous[site] || []);
+    const after = new Set(codes);
+    for (const code of after) if (!before.has(code)) changes.push({ site, code, action: 'removed' });
+    for (const code of before) if (!after.has(code)) changes.push({ site, code, action: 'restored' });
+    retired[site] = [...after];
+  }
+  return { retired, changes };
+}
+
+// Keep the directory independent of the weekly files and their numeric agency indexes.
+function rememberAgencies(previous, state) {
+  const directory = {};
+  const additions = [];
+  for (const site of sites) {
+    const names = new Map();
+    for (const source of [previous.learnedAgencies?.[site], previous.clocks?.[site]?.agencies, state.clocks?.[site]?.agencies]) {
+      if (!source) continue;
+      if (!Array.isArray(source)) throw new RequestError(400, 'Invalid agency list.');
+      for (const value of source) {
+        if (typeof value !== 'string') throw new RequestError(400, 'Invalid agency name.');
+        const name = value.trim().replace(/\s+/g, ' ');
+        const key = name.toLowerCase();
+        if (!name || names.has(key)) continue;
+        names.set(key, name);
+        if (source === state.clocks?.[site]?.agencies) additions.push({ site, name });
+      }
+    }
+    if (names.size) directory[site] = [...names.values()];
+  }
+  if (Object.keys(directory).length) state.learnedAgencies = directory;
+  return additions;
 }
 
 function changesByKey(before, after) {
@@ -166,6 +212,10 @@ export function openDatabase(directory, initialPassword) {
       const { directory, additions } = updateDirectory(current.state.learnedCustomers, raw.learnedCustomers);
       if (Object.keys(directory).length) state.learnedCustomers = directory;
       if (additions.length) changed.push('learnedCustomers');
+      const { retired, changes: customerChanges } = updateRetiredCustomers(current.state.retiredCustomers, raw.retiredCustomers);
+      if (Object.keys(retired).length) state.retiredCustomers = retired;
+      if (customerChanges.length) changed.push('retiredCustomers');
+      const agencyAdditions = rememberAgencies(current.state, state);
       if (!changed.length) return { revision };
       try {
         checkLocked(current.state.planningDays, state.planningDays, new Date(), true);
@@ -176,7 +226,7 @@ export function openDatabase(directory, initialPassword) {
         new Map(state.planningDays.map(plan => [planKey(plan), plan])));
       const adjustments = changesByKey(new Map(Object.entries(current.state.overrides)), new Map(Object.entries(state.overrides)));
       db.prepare('UPDATE workspace SET revision = ?, data = ? WHERE id=1').run(revision + 1, JSON.stringify(state));
-      audit(user.username, 'workspace_saved', { revision: revision + 1, changed, plans, adjustments, additions });
+      audit(user.username, 'workspace_saved', { revision: revision + 1, changed, plans, adjustments, additions, customerChanges, agencyAdditions });
       return { revision: revision + 1 };
     });
   }

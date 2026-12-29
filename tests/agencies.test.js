@@ -4,6 +4,15 @@ import {clockView} from '../src/clockView.js'
 import {matchesIncidentFilters,normalizeAgency} from '../src/parsers.js'
 
 const date='2026-12-07'
+it('reuses learned agency names in clock reports and site and shared filters without moving existing reports',()=>{
+  const state={settings:{selectedSite:'CAL01'},learnedAgencies:{CAL01:['North West','NORTH WEST']}}
+  const db=siteClock(state,'CAL01')
+  expect(db.agencies).toEqual(['Speedy','Maverick','DC','North West'])
+  expect(clockView(state,String)).toContain('value="North West"')
+  expect(agencyList(state,'CAL01')).toContain('North West')
+  expect(agencyList(state)).toContain('North West')
+  expect(agencyList(state,'VAN02')).not.toContain('North West')
+})
 const person=(dept,id='1')=>({name:'Person '+id,id,dept,include:true,edits:{},approvals:{},days:{[date]:[480,720,750,960],'2026-12-08':[481]}})
 const report=(...people)=>({people,week:date,weeks:[date],dept:people[0].dept,from:date,to:'2026-12-08'})
 it('retains saved indices while registering DC and normalizes variants',()=>{
