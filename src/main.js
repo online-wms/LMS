@@ -54,21 +54,23 @@ function render() {
       <aside class="sidebar">
         <div class="brand"><div class="brand-mark">LMS</div><div><strong>LMS</strong> <span>${VERSION}</span></div></div>
         <nav>
-          ${navButton('clock', 'clock', 'Clock reports')}
           ${navButton('overview', 'overview', 'Overview')}
+          ${navButton('plan', 'data', 'Shift Plan')}
+          ${navButton('clock', 'clock', 'Clock reports')}
           ${navButton('daily', 'clock', 'Planning & time')}
           ${navButton('labor', 'people', 'Shared labor pool')}
-          ${navButton('incidents', 'alert', 'Operational events')}
           ${navButton('turnover', 'people', 'Staff turnover')}
-          ${navButton('plan', 'data', 'Shift Plan')}
+          ${navButton('incidents', 'alert', 'Operational events')}
         </nav>
         ${online ? `<div class="online-account"><button class="secondary" data-view="account">${escapeHtml(account.username)} · ${account.role === 'admin' ? 'Admin' : 'Account'}</button><button class="text-button" id="signOut">Sign out</button></div>` : '<div class="offline-note"><span></span><div><strong>Offline mode</strong><small>Data stays on this device</small></div></div>'}
       </aside>
       <main>
         <header class="topbar">
           <button class="menu-button" id="menuButton" aria-label="Toggle navigation">☰</button>
-          <div class="site-switch" role="group" aria-label="Warehouse site">
-            ${SITES.map(site => `<button data-site="${site}" class="${state.settings.selectedSite === site ? 'active' : ''}">${site}</button>`).join('')}
+          <div class="site-actions">
+            <div class="site-switch" role="group" aria-label="Warehouse site">
+              ${SITES.map(site => `<button data-site="${site}" class="${state.settings.selectedSite === site ? 'active' : ''}">${site}</button>`).join('')}
+            </div>
             ${online ? '<button id="refreshWorkspace" title="Load the latest shared data">Refresh</button>' : ''}
           </div>
           <div class="topbar-controls"><label class="shift-select">Shift <select id="shiftSelect"><option>All</option>${planShifts(state).map(s=>'<option>'+escapeHtml(s)+'</option>').join('')}</select></label><label class="range-select">Range <select id="rangeSelect"><option value="14">14 days</option><option value="28">28 days</option><option value="90">90 days</option><option value="all">All history</option></select></label><button class="theme-toggle" id="themeToggle" aria-label="Switch color theme"><span class="theme-icon">${state.settings.theme === 'light' ? '☾' : '☀'}</span><span class="theme-label">${state.settings.theme === 'light' ? 'Dark' : 'Light'}</span></button></div>

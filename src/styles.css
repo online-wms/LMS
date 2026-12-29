@@ -48,8 +48,13 @@ main { min-width:0; }
 .site-switch { display:flex; padding:4px; gap:2px; background:#0b252b; border:1px solid var(--line); border-radius:10px; }
 .site-switch button { color:var(--muted); background:transparent; border:0; border-radius:7px; padding:8px 18px; font-weight:700; font-size:13px; }
 .site-switch button.active { background:var(--mint); color:#06201e; }
-.site-switch #refreshWorkspace { color:var(--mint); border-left:1px solid var(--line); border-radius:0 7px 7px 0; }
-.site-switch #refreshWorkspace:hover { background:var(--line); }
+.site-actions { display:flex; align-items:stretch; gap:clamp(16px,calc(100vw - 1210px),104px); flex-wrap:wrap; }
+#refreshWorkspace { min-width:106px; padding:8px 12px; font-size:13px; font-weight:700; color:var(--mint); background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+#refreshWorkspace:hover { background:var(--line); }
+@media(max-width:720px){
+  .site-actions { gap:8px; }
+  #refreshWorkspace { min-width:0; padding:7px 10px; font-size:12px; }
+}
 [data-theme="light"] #planner #deletePlan { color:#a22a20; border-color:#cb8e87; }
 .range-select { color:var(--muted); font-size:12px; display:flex; align-items:center; gap:8px; }
 select,input,textarea { color:#e9f2ef; border:1px solid #2a4a51; background:#091e23; border-radius:8px; padding:9px 10px; outline:none; }
