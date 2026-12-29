@@ -1,4 +1,4 @@
-import { mergeEvents } from './eventImport.js';
+import { mergeEvents, exportEventsJSON } from './eventImport.js';
 import {version} from '../package.json'
 import {checkLocked} from '../electron/shiftTime.mjs'
 import {planView,bindPlan,planShifts,hasPlanDrafts} from './planView.js'
@@ -142,7 +142,7 @@ function overviewView() {
       <article class="panel"><div class="panel-head"><div><h2>Attention required</h2><p>Largest recent hour gaps</p></div></div>${varianceList(days)}</article>
     </div>
     <article class="panel"><div class="panel-head"><div><h2>Daily position</h2><p>Most recent combined records</p></div><button class="text-button" data-view="daily">Open detailed view</button></div>${days.length ? dailyTable([...days].sort((a,b) => b.date.localeCompare(a.date)).slice(0, 7), false) : empty('No daily records are available for this site and date range.')}</article>
-    <article class="panel"><div class="panel-head"><div><h2>${online ? 'Workspace backup' : 'Device backup'}</h2><p>${online ? 'Export shared records or import an existing LMS backup.' : 'Move local records between Windows and PDA devices'}</p></div></div><div class="backup-actions"><button class="secondary" id="exportBackup">Export JSON backup</button>${eventsImportButton()}<label class="secondary file-button">Restore JSON backup<input type="file" id="restoreBackup" accept=".json,application/json"></label>${online ? '' : '<button class="danger-button" id="resetData">Clear all local data</button>'}</div></article>
+    <article class="panel"><div class="panel-head"><div><h2>${online ? 'Workspace backup' : 'Device backup'}</h2><p>${online ? 'Export shared records or import an existing LMS backup.' : 'Move local records between Windows and PDA devices'}</p></div></div><div class="backup-actions"><button class="secondary" id="exportBackup">Export JSON backup</button><label class="secondary file-button">Restore JSON backup<input type="file" id="restoreBackup" accept=".json,application/json"></label>${online ? '' : '<button class="danger-button" id="resetData">Clear all local data</button>'}</div></article>
   `;
 }
 
@@ -244,7 +244,7 @@ function incidentAgencyLabel() {
 function incidentsView() {
   const incidents = filteredIncidents().sort((a,b) => b.date.localeCompare(a.date));
   const performance = incidentPerformance();
-  return `<div class="page-title"><div><p>AGENCY PERFORMANCE LOG</p><h1>Operational events</h1><span>Record facts by site, category, person and responsible agency.</span></div><div class="page-actions">${eventsImportButton()}<button class="secondary" id="exportSiteEvents">Download filtered events</button><button class="primary" id="addIncident">＋ Add event</button></div></div>
+  return `<div class="page-title"><div><p>AGENCY PERFORMANCE LOG</p><h1>Operational events</h1><span>JSON backups include all sites. Excel downloads follow the current filters.</span></div><div class="page-actions"><div class="page-actions"><button class="secondary" id="exportEventsJSON">Export events JSON</button>${eventsImportButton()}</div><button class="secondary" id="exportSiteEvents">Download filtered events</button><button class="primary" id="addIncident">＋ Add event</button></div></div>
     <div class="filter-strip"><span>Agency</span>${agencySwitch()}<small>Showing ${escapeHtml(incidentAgencyLabel())} at ${state.settings.selectedSite}</small></div>
     <article class="panel performance-panel"><div class="panel-head"><div><h2>Site performance comparison</h2><p>${escapeHtml(incidentAgencyLabel())} · lower event counts and hours lost indicate better performance</p></div><div class="page-actions"><button class="text-button" id="exportIncidentAnalysis">Download analysis</button><button class="text-button" id="downloadIncidentChart">Download chart</button></div></div>${incidentBarChart(performance)}<div class="performance-metrics">${performance.map(row => `<div><strong>${row.site}</strong><span>${row.total} events · ${row.open} open · ${fmt(row.hoursLost)} hours lost</span></div>`).join('')}</div></article>
     <div class="incident-layout"><article class="panel incident-list"><div class="incident-summary">${INCIDENT_TYPES.map(type => `<div><strong>${incidents.filter(i => i.type === type).length}</strong><span>${type}</span></div>`).join('')}</div>${incidents.length ? `<div class="event-list">${incidents.map(incidentCard).join('')}</div>` : empty(`No ${escapeHtml(incidentAgencyLabel())} events match the selected site and shift.`)}</article><aside class="panel event-form-wrap ${editingIncident ? 'open' : ''}">${incidentForm()}</aside></div>`;
@@ -379,6 +379,12 @@ function bindView() {
   document.querySelectorAll('[data-edit-incident]').forEach(el => el.addEventListener('click', () => { editingIncident = el.dataset.editIncident; render(); }));
   document.querySelector('#incidentForm')?.addEventListener('submit', saveIncident);
   document.querySelector('#deleteIncident')?.addEventListener('click', deleteIncident);
+  document.querySelector('#exportEventsJSON')?.addEventListener('click', () => {
+    if (!state.incidents.length) return showToast('There are no saved operational events to export.');
+    const file = new Blob([exportEventsJSON(state)], {type:'application/json'});
+    downloadBlob(file, `LMS-operational-events-all-sites-${localDateStamp()}.json`);
+    showToast(`Exported ${state.incidents.length} saved events across all sites.`, 'success');
+  });
   document.querySelector('#exportSiteEvents')?.addEventListener('click', exportSiteEvents);
   document.querySelector('#exportIncidentAnalysis')?.addEventListener('click', exportIncidentAnalysis);
   document.querySelector('#downloadIncidentChart')?.addEventListener('click', downloadIncidentChart);
@@ -527,11 +533,11 @@ function eventsImportButton() {
   return '<label class="secondary file-button">Import events JSON<input type="file" id="importEvents" accept=".json,application/json"></label>';
 }
 
-async function importEvents(data, reason = '') {
+async function importEvents(data) {
   const { incidents, counts } = mergeEvents(state.incidents, data);
   if (!counts.size) return showToast('No new or changed operational events.');
   const preview = [...counts].map(([site, n]) => site + ' — ' + n.added + ' new, ' + n.updated + ' updated').join('\n');
-  if (!confirm(reason + 'Import operational events only?\n\n' + preview +
+  if (!confirm('Import operational events only?\n\n' + preview +
     '\n\nMatching IDs update existing events. No events will be deleted. Plans and other records stay unchanged.')) return;
   app.inert = true;
   try {
@@ -552,18 +558,17 @@ async function restoreBackup(event, eventsOnly = false) {
   if (editingIncident) return showToast('Save or close the event editor before importing.', 'error');
   try {
     const next = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
-    if (eventsOnly || Array.isArray(next) || !Array.isArray(next?.planningDays)) {
-      return await importEvents(next);
+    if (eventsOnly) return await importEvents(next);
+    if (!Array.isArray(next?.planningDays) || !Array.isArray(next.incidents)) {
+      throw new Error('Choose a full LMS backup. To import events, open Operational events.');
     }
-    if (!Array.isArray(next.incidents)) throw new Error('Invalid backup format.');
     const restored = normalizeState(next);
     try {
       checkLocked(state.planningDays, restored.planningDays, new Date(), online);
     } catch (error) {
-      if (!next.incidents.length) throw error;
-      return await importEvents(next, 'This backup differs from started plans. Full restore is blocked.\n\n');
+      throw new Error(error.message + ' To restore events only, open Operational events.');
     }
-    if (!confirm('Replace the entire workspace with this backup, including plans, events and clock reports? For events alone, cancel and choose Import events JSON.')) return;
+    if (!confirm('Replace the entire workspace with this backup, including plans, events and clock reports? For events alone, cancel and open Operational events.')) return;
     if (online) restored.settings = state.settings;
     await writeState(restored);
     state = restored;

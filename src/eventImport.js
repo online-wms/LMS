@@ -4,6 +4,10 @@ import { isProduction } from './exclusions.js'
 const fields = ['site','date','type','shift','agency','person','severity','status','details','hoursLost']
 const signature = row => JSON.stringify(fields.map(field => row[field] ?? ''))
 
+export function exportEventsJSON({ incidents }) {
+  return JSON.stringify({ incidents }, null, 2)
+}
+
 // Build a preview without applying any other section of an LMS backup.
 export function mergeEvents(current, data) {
   const rows = Array.isArray(data) ? data : data?.incidents ?? data?.events

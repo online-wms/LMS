@@ -1,4 +1,4 @@
-# LMS v2.2.8
+# LMS v2.2.9
 
 This repository contains the Windows x64 Electron app, the server-backed browser app, Excel generation code, customer and process catalogs, and build and test files. See LICENSE and LMS-Guide.md.
 
@@ -31,7 +31,7 @@ pnpm run build
 pnpm exec electron-builder --win msi --config.electronDist=node_modules/electron/dist
 ~~~
 
-The unsigned installer is release/LMS-v2.2.8-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
+The unsigned installer is release/LMS-v2.2.9-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
 
 ## Development
 

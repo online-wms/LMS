@@ -1,21 +1,21 @@
-# Online LMS v2.2.8 release notes
+# Online LMS v2.2.9 release notes
 
 ## December 29, 2026
 
-### Import operational events without changing shift plans
+### Back up operational events
 
-Use **Import events JSON** in **Operational events** or under **Workspace backup** on the Overview page. You can use your existing LMS JSON backup even if it contains older shift plans.
+Open **Operational events** and select **Export events JSON** next to **Import events JSON**. The dated file contains saved events from all three sites, even when filters are active. Save any edits before exporting.
 
-- Select the JSON file and review the number of new and updated events for each site. The preview covers all sites in the file, regardless of the current filters.
-- Confirm to save the events, or cancel to leave the workspace unchanged.
-- Review the results in **Operational events**. Check the site, agency and shift filters if an event is hidden.
+The file includes event IDs and creation times. It excludes shift plans, clock reports and other workspace data. Store it securely because event details may include employee names.
 
-### How the import handles existing records
+### Restore operational events
 
-An event with a matching ID updates the existing entry at that site. A new ID adds an event. For entries without IDs, LMS skips exact matches. Keep the original IDs when correcting events to avoid creating duplicates.
+- Choose **Import events JSON** and select the saved file.
+- Review the number of new and updated events for each site.
+- Confirm to apply the changes, or cancel to keep the current records.
 
-Events missing from the file remain in LMS. Shift plans, clock reports and daily adjustments stay in place. Invalid entries stop the import before any changes are saved.
+Matching IDs update existing events. Missing events are added. Events already in LMS that are absent from the backup stay in place. Restoring events leaves shift plans and clock reports unchanged.
 
-### When to use Restore JSON backup
+### Choose the right download
 
-Use **Restore JSON backup** only to replace the full workspace. If the backup conflicts with a started shift plan, LMS offers to import the events alone. Started plans remain locked.
+Use **Download filtered events** for an Excel report of the selected view. Use **Overview** for full workspace backups. Both event JSON controls are now under **Operational events**.
