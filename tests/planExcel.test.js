@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest'
-import {newPlan,savePlan} from '../src/plan.js'
+import {newPlan,savePlan,trainingRow,withSecurity} from '../src/plan.js'
 import {planExcel} from '../src/planExcel.js'
 import {read,CFB} from 'xlsx/xlsx.mjs'
 
@@ -36,9 +36,9 @@ test('Excel export preserves bilingual names, inputs, live formulas and protecti
   expect(sheet.C20.v).toContain('乐歌')
   expect(sheet.K4.f).toBeUndefined()
   expect(sheet.J4.v).toBe(16.5)
-  expect(sheet.H24.v).toBe(22)
-  expect(sheet.H25.f).toBe('ROUND(H24/8*1.2,0)')
-  expect(sheet.H25.v).toBe(3)
+  expect(sheet.H25.v).toBe(22)
+  expect(sheet.H26.f).toBe('ROUND(H25/8*1.2,0)')
+  expect(sheet.H26.v).toBe(3)
   const xml=new TextDecoder().decode(CFB.find(CFB.read(new Uint8Array(bytes),{type:'array'}),'sheet1.xml').content)
   expect(xml).toContain('sheetProtection')
   expect(xml).toContain('r="G4" s="3"')
@@ -54,8 +54,8 @@ test('multiple start times share one process without duplicating hours or notes'
   expect([s.K4.v,s.K5.v,s.L4.w,s.L5.w]).toEqual(['AAA','BBB','08:00','09:00'])
   expect([s.N4.v,s.O4.v,s.P4.v]).toEqual(['Site','Admin','Legacy note'])
   expect(s.K4.s.fgColor.rgb).toBe('FFFF00')
-  expect(s.H25.v).toBe(2)
-  expect(s.H25.f).toBe('SUM(H4:H23)')
+  expect(s.H26.v).toBe(2)
+  expect(s.H26.f).toBe('SUM(H4:H24)')
   expect(s.J6.f).toBe('H6-N(I6)')
   expect(s['!merges']).toContainEqual({s:{c:7,r:3},e:{c:7,r:4}})
 })
@@ -68,6 +68,26 @@ test('grouped functions keep assignment rows and separate required and assigned 
   const sheet=read(planExcel({site:'CAL01',date:'2099-01-01',startTime:'00:00',tasks,planVersion:2}),{type:'array',cellStyles:true}).Sheets['Shift Plan']
   expect(sheet['!merges']).toContainEqual({s:{c:1,r:3},e:{c:1,r:8}})
   expect([sheet.L4.w,sheet.L5.w]).toEqual(['00:00','14:15'])
-  expect([sheet.H25.v,sheet.H26.v,sheet.R4.v,sheet.R5.v]).toEqual([3,1,1,0])
+  expect([sheet.H26.v,sheet.H27.v,sheet.R4.v,sheet.R5.v]).toEqual([3,1,1,0])
   expect(sheet['!cols'][16].hidden).toBe(true)
+})
+
+test('updated structure adds training rows and guards without requiring a Security process',()=>{
+  const previous=newPlan().filter(r=>r.group!=='Security')
+  const tasks=withSecurity(previous)
+  expect(previous).toHaveLength(19)
+  expect(withSecurity(tasks)).toBe(tasks)
+  tasks.splice(18,0,trainingRow())
+  Object.assign(tasks[17],{process:'IC Training',volume:2})
+  Object.assign(tasks[18],{process:'PIT Training',volume:2})
+  Object.assign(tasks[19],{volume:1,actual:12,assignments:[{name:'Guard One',sos:'23:00'},{name:'Guard Two',sos:'00:30'}]})
+  const state={planningDays:[]}
+  savePlan(state,'CAL01','2099-01-01','Night',tasks,'23:00')
+  const plan=state.planningDays[0]
+  expect(plan.plannedStaff).toBe(2)
+  expect(plan.plannedHours).toBeCloseTo(4/.12+10)
+  const s=read(planExcel(plan),{type:'array'}).Sheets['Shift Plan']
+  expect([s.C21.v,s.C22.v,s.B23.v,s.B25.v]).toEqual(['IC Training','PIT Training','Security','Special Tasks'])
+  expect([s.E23.v,s.F23.v,s.H23.v,s.J23.v]).toEqual(['Person',.1,10,-2])
+  expect([s.K23.v,s.L23.w,s.K24.v,s.L24.w]).toEqual(['Guard One','23:00','Guard Two','00:30'])
 })

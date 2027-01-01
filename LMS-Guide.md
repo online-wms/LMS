@@ -1,4 +1,4 @@
-# LMS v2.2.11 for Windows
+# LMS v2.2.12 for Windows
 
 Attendance works offline. Export a JSON backup from Overview before upgrading. The Windows build uses the same local data folder as Staffing Agency Evaluation. Keep backups and timesheets private.
 
@@ -9,12 +9,12 @@ Use Ctrl + plus or Ctrl + equals to zoom in, Ctrl + minus to zoom out and Ctrl +
 ## Create a shift plan
 
 1. Open **Shift Plan**. Choose the warehouse, date and Day, Swing or Night shift. Choose **Other shift** to name a different shift. Each site, date and shift combination has its own plan. Enter a start time using the device clock. Check the device time zone before planning. Use **Saved plans** to reopen an existing plan for this site.
-2. Enter volume and actual hours in white cells. Press Enter to move down or Shift+Enter to move up. You can also choose **Enter values**, select a process and use **Apply** or **Apply & next**. This updates the draft. Choose **Save plan** to keep the changes. Use **+ Customer** and **+ Special task** to add rows. Choose a customer by code and bilingual name or select a training type. Enter a unit and positive UPH for custom work. Scroll right for the three notes columns.
+2. Enter volume and actual hours in white cells. Press Enter to move down or Shift+Enter to move up. You can also choose **Enter values**, select a process and use **Apply** or **Apply & next**. This updates the draft. Choose **Save plan** to keep the changes. Use **+ Customer** and **+ Special task** to add rows. Choose a customer by code and bilingual name or select a training type. Enter a unit and positive UPH for custom work. Use **+ Training** for each additional session. In **Security**, enter guard count as volume and choose **+ Guard** for each name and start time. Scroll right for site and admin notes.
 3. Choose **Unlock standards** and enter the supervisor PIN to change grey process details, units or rates for this plan. Save or switch views to relock. Calculated fields stay read-only.
 4. Check hours (volume ÷ UPH), gap (planned minus actual) and required headcount (planned hours ÷ 8 × 1.2, rounded to the nearest person). Assigned headcount counts each name once per shift across all tasks. Reports use assigned headcount when names are present and required headcount otherwise. Enter shift and associate starts in 24-hour time, such as 14:30 or 1430. A blank actual counts as zero. Empty rows contribute nothing.
 5. In the yellow **Associates** column, choose **+ Associate** for each person on a process or sub-process. Enter a name or SoS before adding another associate. Returning to a draft clears unused blank entries. Scroll or type to search. Use End to reach the last name and Enter to select. Pick a suggested name or type one and enter an individual **SoS**. EoS fills automatically after a matching clock report is imported. Use × to remove a person. Scroll right to see both columns. Excel columns K and L show one row per person and share the task totals.
 
-6. Choose **Save plan** before the start time. The plan is stored in a local SQLite database on Windows. It locks for everyone, including supervisors, when the shift begins. Any unsaved changes are discarded at that point. Overview and Planning & time use saved planned hours and headcount. Their paid-time variance uses actual minus planned. Plan-level actuals are for process tracking and do not change payroll.
+6. Choose **Save plan** before the start time. The plan is stored in a local SQLite database on Windows. It locks for everyone, including supervisors, when the shift begins. Select **Open next available date** to start a new plan for the same shift. Overview and Planning & time use saved planned hours and headcount. Their paid-time variance uses actual minus planned. Plan-level actuals are for process tracking and do not change payroll.
 
 7. Choose **Export Excel** to download the selected saved plan with formulas and notes. The export remains available after the shift starts. Editing a downloaded copy does not update LMS.
 

@@ -57,3 +57,13 @@ it('keeps inserted customer rows distinct and anchors subsequent training edits'
   expect(result.tasks.filter(r=>r.group==='Customer')).toHaveLength(3)
   expect(result.tasks[19]).toMatchObject({group:'Training',siteNotes:'training',admin:'review'})
 })
+
+it('preserves independent training additions before the Security row',async()=>{
+  const a=copy(),b=copy()
+  a.tasks.splice(18,0,{...a.tasks[17],rowId:'a',process:'IC Training'})
+  b.tasks.splice(18,0,{...b.tasks[17],rowId:'b',process:'PIT Training'})
+  b.tasks.find(t=>t.group==='Security').volume=1
+  const merged=build(await mergePlanInputs(original,a,b,unexpected))
+  expect(merged.tasks.slice(-5).map(t=>t.group)).toEqual(['Training','Training','Training','Security','Special Tasks'])
+  expect(merged.plannedHours).toBe(10)
+})

@@ -1,9 +1,9 @@
 import {bindNamePicker} from './namePicker.js'
 import {assignmentKey,processActuals} from './planMatch.js'
-import {time} from './clock.js'
+import {plus,time} from './clock.js'
 import {started,deviceMinute,siteMinute} from '../electron/shiftTime.mjs'
 import {planExcel} from './planExcel.js'
-import {decimalText,validDecimal,calculate,newPlan,savePlan,training,legacyTraining,verifyPlanPin} from './plan.js'
+import {decimalText,validDecimal,calculate,newPlan,trainingRow,withSecurity,savePlan,training,legacyTraining,verifyPlanPin} from './plan.js'
 import {workforce} from './agencies.js'
 import {isProduction} from './exclusions.js'
 import customers from './customers.json'
@@ -103,10 +103,11 @@ export function planView(state,html) {
         ${online ? '<button class="danger-button" id="deletePlan" disabled>Delete</button>' : ''}
         <small id="planStatus" role="status"></small>
       </div>
+      <div id="lockNotice" hidden><span></span> <button class="secondary" id="nextPlan">Open next available date</button></div>
       <div class="plan-summary" aria-live="polite"></div>
       <div id="planNames" role="listbox" aria-label="Associates" popover="manual"></div>
       <div class="table-scroll"><table><thead><tr><th>Function</th>${Object.entries(labels).map(([key,title])=>`<th ${noteFields.includes(key)?'data-note="'+key+'"':''}>${title}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
-      <div class="plan-bar"><button class="secondary" data-add="Customer">+ Customer</button><button class="secondary" data-add="Special Tasks">+ Special task</button>
+      <div class="plan-bar"><button class="secondary" data-add="Customer">+ Customer</button>${legacy?'':'<button class="secondary" data-add="Training">+ Training</button>'}<button class="secondary" data-add="Special Tasks">+ Special task</button>
       <small>Hours = volume ÷ UPH · Gap = hours − actual · Assigned H/C counts each name once per shift · Required H/C = round(hours ÷ 8 × 1.2) · Enter times as 14:30 or 1430</small></div>
     </article>
     <dialog><form><h2>Unlock standards</h2><p>Changes apply to this plan only.</p>
@@ -162,7 +163,10 @@ export function bindPlan(state,persist,render,toast,applyShared) {
   const directory=()=>allCustomers().filter(([code])=>!retired().includes(code))
   const base=cache.has(key)?cache.get(key).base:existing || null
   const initial=existing?.planVersion ? structuredClone(existing.tasks) : newPlan()
-  const rows=cache.get(key)?.rows || (online?keyedRows(initial):initial)
+  const draft=cache.get(key)?.rows || initial
+  const editable=!legacy && !started(existing,new Date(),online)
+  const tasks=editable ? withSecurity(draft) : draft
+  const rows=online ? keyedRows(tasks) : tasks
   const discard=find('#discardPlan')
   if(discard){
     discard.hidden=!cache.has(key)
@@ -182,6 +186,17 @@ export function bindPlan(state,persist,render,toast,applyShared) {
   function freeze(){
     root.querySelectorAll('tbody input, tbody textarea, tbody select, tbody button, [data-add], #openEntry, #unlock, #savePlan, #deletePlan, #planStart').forEach(el=>el.disabled=true)
     status.textContent=cache.has(key)?'Locked · unsaved draft shown':'Locked · shift started'
+    const notice=find('#lockNotice')
+    notice.hidden=false
+    notice.querySelector('span').textContent=shift+' on '+date+' is read-only because it started at '+saved.startTime+'. Choose another date or shift to plan work.'
+    find('#nextPlan').onclick=()=>{
+      const today=(online ? siteMinute(site) : deviceMinute()).slice(0,10)
+      let next=plus(today,1)
+      const taken=new Set(state.planningDays.filter(p=>p.site===site && p.shift===shift).map(p=>p.date))
+      while(taken.has(next) || cache.has([site,next,shift].join('|'))) next=plus(next,1)
+      date=next
+      render()
+    }
     find('#exportPlan').disabled=cache.has(key)
     find('dialog[open]')?.close()
   }
@@ -241,7 +256,7 @@ export function bindPlan(state,persist,render,toast,applyShared) {
         '<input '+attr+' data-field="sos" '+timeAttributes+' value="'+escape(person.sos)+'"><button type="button" data-drop="'+j+'" aria-label="Remove'+label+'">×</button>')+'</div>'
     }).join('')
     const empty=people.some(a=>!a.name && !a.sos)
-    return '<td class="assign">'+items+(isName?'<button type="button" data-assign="'+i+'" '+(empty?'hidden':'')+'>+ Associate</button>':'')+'</td>'
+    return '<td class="assign">'+items+(isName?'<button type="button" data-assign="'+i+'" '+(empty?'hidden':'')+'>+ '+(r.group==='Security'?'Guard':'Associate')+'</button>':'')+'</td>'
   }
   function sizeNotes(){
     const inputs=[...tbody.querySelectorAll('textarea')]
@@ -260,7 +275,7 @@ export function bindPlan(state,persist,render,toast,applyShared) {
   function draw(){
     tbody.innerHTML=rows.map((r,i)=>{
       const custom=['Customer','Special Tasks'].includes(r.group)
-      const remove=custom && rows.filter(x=>x.group===r.group).length>1
+      const remove=(custom || r.group==='Training') && rows.filter(x=>x.group===r.group).length>1
       const fields=Object.keys(labels).map(k=>{
         if(k==='associates'||k==='sos'||k==='eos') return assignmentCells(r,i,k)
         const value=escape(r[k])
@@ -509,7 +524,9 @@ export function bindPlan(state,persist,render,toast,applyShared) {
   root.querySelectorAll('[data-add]').forEach(button=>button.onclick=()=>{
     const group=button.dataset.add
     const i=rows.findLastIndex(r=>r.group===group)+1
-    rows.splice(i,0,online?{group,rowId:crypto.randomUUID()}:{group})
+    const row=group==='Training'?trainingRow():{group}
+    if(online) row.rowId=crypto.randomUUID()
+    rows.splice(i,0,row)
     dirty()
     draw()
     tbody.rows[i].querySelector('[data-key]').focus()

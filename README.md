@@ -1,4 +1,4 @@
-# LMS v2.2.11
+# LMS v2.2.12
 
 This repository contains the Windows x64 Electron app, the server-backed browser app, Excel generation code, customer and process catalogs, and build and test files. See LICENSE and LMS-Guide.md.
 
@@ -16,7 +16,7 @@ For each production release, fetch the latest tags with `git fetch origin --tags
 
 Write [the release notes](RELEASE_NOTES.md) for the team before each release. Replace the previous update with the current date, changes and operating instructions. Keep the versioned title. Use headings (`##`, `###`), paragraphs, bullets (`- `) and bold text. Preview the Word copy with `python scripts/release-notes.py vX.Y.Z release` using python-docx 1.2.0 and the actual version.
 
-Test, build and deploy the app. Push the matching version tag with the release commit. GitHub Actions generates the Word file, attaches it to a draft release, downloads it and verifies the bytes before publishing. Check the workflow and the published download. If an upload fails, rerun the workflow for the same tag. Keep the app, GitHub release and Word file on the same version.
+For every LMS update, run both test suites and build the online and desktop web bundles. Exercise the changed workflows in a signed-in test instance with synthetic records before publishing. Push the release commit and matching version tag to GitHub. Back up the current deployment, update the live LMS server and verify the local and public health endpoints, served assets, browser version and database integrity. Include the verified Word release notes with every release. GitHub Actions generates the Word file, attaches it to a draft release, downloads it and verifies the bytes before publishing. Check the workflow and the published download. If an upload fails, rerun the workflow for the same tag. Keep the app, GitHub release and Word file on the same version.
 
 ## Build on Windows
 
@@ -31,7 +31,7 @@ pnpm run build
 pnpm exec electron-builder --win msi --config.electronDist=node_modules/electron/dist
 ~~~
 
-The unsigned installer is release/LMS-v2.2.11-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
+The unsigned installer is release/LMS-v2.2.12-Windows-Setup.msi. The unpacked application is release/win-unpacked/LMS.exe. The package command does not publish or install the build.
 
 ## Development
 

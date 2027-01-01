@@ -1,6 +1,6 @@
 // Only input fields participate in a merge. savePlan recalculates the totals.
 const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b)
-const custom = row => ['Customer','Special Tasks'].includes(row.group)
+const custom = row => ['Customer','Training','Special Tasks'].includes(row.group)
 
 export function keyedRows(tasks) {
   const counts = new Map()

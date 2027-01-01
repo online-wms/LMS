@@ -10,11 +10,20 @@ export async function verifyPlanPin(pin) {
   return await digest(pin,'lms-plan-v1') === '250-8-107-164-163-232-38-12-198-164-8-68-157-73-253-96-147-80-30-222-214-152-221-52-143-113-135-98-24-113-238-212'
 }
 
+export const trainingRow=()=>({group:'Training',unit:'Person',uph:0.12})
+export function withSecurity(rows){
+  if(rows.some(r=>r.group==='Security')) return rows
+  const i=rows.findIndex(r=>r.group==='Special Tasks')
+  const updated=rows.slice()
+  updated.splice(i<0?rows.length:i,0,{group:'Security',unit:'Person',uph:0.1})
+  return updated
+}
+
 export function newPlan() {
-  return [
+  return withSecurity([
     ...processes.map(([group,process,unit,uph])=>({group,process,unit,uph})),
-    {group:'Customer'}, {group:'Training',unit:'Person',uph:0.12}, {group:'Special Tasks'}
-  ]
+    {group:'Customer'}, trainingRow(), {group:'Special Tasks'}
+  ])
 }
 
 export function decimalText(value) {
@@ -41,7 +50,7 @@ export function calculate(rows) {
       if(!filled(name) || isTestName(name)) fail('Enter an associate name.')
       if(!validTime(sos)) fail('Enter the start time for each associate.')
     }
-    if (started && !filled(r.process)) fail('Choose or enter a process.')
+    if (started && r.group!=='Security' && !filled(r.process)) fail('Choose or enter a process.')
     if (started && !filled(r.unit)) fail('Enter a unit.')
     if ((started || filled(r.uph)) && !(validDecimal(r.uph) && +r.uph>0)) fail('UPH must be positive.')
     if (hasVolume && !(validDecimal(r.volume) && +r.volume>=0)) fail('Check volume.')
