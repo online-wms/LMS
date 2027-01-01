@@ -65,3 +65,16 @@ test('stores individual SoS without EoS for each task and validates assignments'
   rows[0].assignments[0]={name:'',sos:'08:00'}
   expect(calculate(rows).error).toMatch(/name/)
 })
+
+test('assignments count once per shift across processes, times and spelling case',()=>{
+  const tasks=newPlan(),state={planningDays:[]}
+  tasks[0].volume=10
+  tasks[0].assignments=[{name:'Ann Li',sos:'00:00'}]
+  tasks[1].assignments=[{name:' ann   LI ',sos:'23:59'}]
+  Object.assign(tasks[16],{process:'Test',sub:'Pack',unit:'Box',uph:5,assignments:[{name:'ANN LI',sos:'16:00'}]})
+  for(const shift of ['Day','Night']) savePlan(state,'CAL01','2099-01-01',shift,tasks,'00:00')
+  expect(calculate(tasks)).toMatchObject({staff:1,required:3,names:['Ann Li']})
+  state.planningDays[0].plannedStaff=3
+  expect(combineDaily(state.planningDays,[]).map(d=>d.plannedStaff)).toEqual([1,1])
+  expect(state.planningDays[0].plannedStaff).toBe(3)
+})

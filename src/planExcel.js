@@ -1,6 +1,7 @@
 import {assignmentKey,processActuals} from './planMatch.js'
 import {started} from '../electron/shiftTime.mjs'
 import {CFB,utils,write} from 'xlsx/xlsx.mjs'
+import {shiftNameKey} from './shiftNames.js'
 import {calculate} from './plan.js'
 
 const titles=['Function','Process','Sub-Process','Unit','UPH','Volume','Hours','Actual','Gap','Associates','SoS','EoS','Notes (By Site)','Admin Notes','Notes']
@@ -8,10 +9,10 @@ const numeric=v=>v==='' || v==null?'':Number(v)
 const formula=(f,v)=>({t:'n',f,v})
 const colors=['123D45','D7DDE0','FFFFFF','CDEDE5','FFFF00']
 const fills=colors.map(c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('')
-const formats=[[0,1,0],[1,0,0],[2,0,0],[1,0,164],[3,2,0],[3,2,164],[4,2,0],[4,0,0],[4,0,20],[3,0,20],[3,0,165],[3,0,166],[3,0,167],[3,2,168],[4,2,168]]
+const formats=[[0,1,0],[1,0,0],[2,0,0],[1,0,164],[3,2,0],[3,2,164],[4,2,0],[4,0,0],[4,0,169],[3,0,169],[3,0,165],[3,0,166],[3,0,167],[3,2,168],[4,2,168]]
 const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="5"><numFmt numFmtId="164" formatCode="0.0;[Red](0.0);0.0"/><numFmt numFmtId="165" formatCode='hh:mm" +1"'/><numFmt numFmtId="166" formatCode='hh:mm" Review"'/><numFmt numFmtId="167" formatCode='hh:mm" +1 Review"'/><numFmt numFmtId="168" formatCode="0.00"/></numFmts>
+<numFmts count="6"><numFmt numFmtId="169" formatCode="hh:mm"/><numFmt numFmtId="164" formatCode="0.0;[Red](0.0);0.0"/><numFmt numFmtId="165" formatCode='hh:mm" +1"'/><numFmt numFmtId="166" formatCode='hh:mm" Review"'/><numFmt numFmtId="167" formatCode='hh:mm" +1 Review"'/><numFmt numFmtId="168" formatCode="0.00"/></numFmts>
 <fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF123D45"/><name val="Calibri"/></font></fonts>
 <fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills}</fills>
 <borders count="2"><border/><border><bottom style="thin"><color rgb="FFB5CACC"/></bottom></border></borders>
@@ -27,6 +28,7 @@ export function planExcel({site,date,shift,startTime,tasks,planVersion},ends=new
   const totals=calculate(tasks)
   if(totals.error) throw Error(totals.error)
   const lines=[],groups=[],computed=[],endStyles=[],merges=current?['B1:N1','B2:N2']:['B1:P1','B2:P2']
+  const seen=new Set()
   tasks.forEach((r,i)=>{
     const n=lines.length+4
     const result=totals.lines[i]
@@ -46,25 +48,46 @@ export function planExcel({site,date,shift,startTime,tasks,planVersion},ends=new
         row.push(r.siteNotes||'',r.admin||'')
         if(!current) row.push(r.notes||'')
       }
+      // Hidden columns keep the assigned total live when names are edited in Excel.
+      const line=lines.length+4
+      const key=shiftNameKey(person?.name)
+      row[16]={t:'s',f:`LOWER(TRIM(SUBSTITUTE(K${line},CHAR(160)," ")))`,v:key}
+      row[17]=formula(`IF(Q${line}="",0,--(SUMPRODUCT(--(Q$4:Q${line}=Q${line}))=1))`,key && !seen.has(key)?1:0)
+      seen.add(key)
       lines.push(row)
       groups.push(r.group)
       computed.push(r.clockInfo)
     })
-    if(people.length>1) for(const c of (current?'BCDEFGHIJMN':'BCDEFGHIJNOP')) merges.push(c+n+':'+c+(n+people.length-1))
+    if(people.length>1) for(const c of (current?'CDEFGHIJMN':'BCDEFGHIJNOP')) merges.push(c+n+':'+c+(n+people.length-1))
   })
+  if(current) {
+    for(let i=0;i<lines.length;){
+      let next=i+1
+      while(next<lines.length && groups[next]===groups[i] &&
+        (['IB','IC','OB'].includes(groups[i]) || lines[next][1]==null)){
+        lines[next][1]=null
+        next++
+      }
+      if(next>i+1) merges.push('B'+(i+4)+':B'+(next+3))
+      i=next
+    }
+  }
   const end=lines.length+3
   const sheet=utils.aoa_to_sheet([
     [null,'Shift Plan · '+site+' · '+date+' · '+shift+' · '+startTime+(current && import.meta.env?.MODE==='online'?' (site time)':' (device time)')],
-    [null,clocked?'Actual = worked time less breaks. Shared shifts split equally. Amber cells exclude unverified hours.':'Hours = Volume ÷ UPH     |     Gap = Hours − Actual     |     Headcount = ROUND(Hours ÷ 8 × 1.2, 0)'],
+    [null,clocked?'Actual = worked time less breaks. Shared shifts split equally. Amber cells exclude unverified hours.':'Hours = Volume ÷ UPH     |     Gap = Hours − Actual     |     Required H/C = ROUND(Hours ÷ 8 × 1.2, 0)'],
     [null,...(current ? titles.filter(title=>title!=='EoS' && title!=='Notes') : titles)],...lines,[],
     [,,,,,,'Total Hours',formula('SUM(H4:H'+end+')',totals.hours),'Total Gap',formula('SUM(J4:J'+end+')',totals.gap)],
-    [,,,,,,'Total H/C',formula('ROUND(H'+(end+2)+'/8*1.2,0)',totals.staff),'Total Actual',formula('SUM(I4:I'+end+')',totals.actual)]
+    [,,,,,,'Required H/C',formula('ROUND(H'+(end+2)+'/8*1.2,0)',totals.required),'Total Actual',formula('SUM(I4:I'+end+')',totals.actual)],
+    [,,,,,,'Assigned H/C',formula('SUM(R4:R'+end+')',totals.names.length)]
   ])
   sheet['!merges']=merges.map(v=>utils.decode_range(v))
   const noteKeys=current?['siteNotes','admin']:['siteNotes','admin','notes']
   const noteWidths=noteKeys.map(key=>Math.min(60,Math.max(30,...tasks.map(task=>String(task[key]||'').length+2))))
-  sheet['!cols']=[2,18,46,25,22,11,15,14,14,14,28,14,...(current?[]:[20]),...noteWidths].map(wch=>({wch}))
-  sheet['!rows']=Array.from({length:end+3},(_,i)=>({hpt:i===0?32:i>=3&&i<end?34:24}))
+  sheet['!cols']=[2,18,46,25,22,11,19,14,14,14,28,14,...(current?[]:[20]),...noteWidths].map(wch=>({wch}))
+  sheet['!cols'][16]={hidden:true}
+  sheet['!cols'][17]={hidden:true}
+  sheet['!rows']=Array.from({length:end+4},(_,i)=>({hpt:i===0?32:i>=3&&i<end?34:24}))
   let firstRow=3
   for(const task of tasks){
     const count=Math.max(1,task.assignments?.length || 0)

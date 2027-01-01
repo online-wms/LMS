@@ -69,7 +69,7 @@ export function agencyList(state,site){
   return [...names.values()]
 }
 
-export function detectAgencies(db,report){
+export function detectAgencies(db,report,merge){
   const added=[],groups=new Map()
   if(db.autoAgencies===false) return added
   for(const p of report.people){
@@ -87,10 +87,11 @@ export function detectAgencies(db,report){
   }
   // Never overwrite another agency's reviewed file while importing this one.
   for(const [i,people] of groups){
-    if(i===db.index||db.reports[i]&&!db.reports[i].manual) continue
+    if(i===db.index || (!merge && db.reports[i] && !db.reports[i].manual)) continue
     const copy=structuredClone({...report,people,dept:db.agencies[i]})
     copy.people.forEach(p=>p.include=true)
-    db.reports[i]=copy
+    if(merge) merge(i,copy)
+    else db.reports[i]=copy
   }
   return added
 }

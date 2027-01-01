@@ -1,3 +1,4 @@
+import {assignedNames} from './shiftNames.js'
 import {started,validTime} from '../electron/shiftTime.mjs'
 import {isTestName} from './exclusions.js'
 import processes from './processes.json'
@@ -52,7 +53,9 @@ export function calculate(rows) {
     return active ? {hours:planned,gap:planned-hoursWorked} : null
   })
   if(!Number.isFinite(hours+actual)) error='Check numeric entries.'
-  return {lines,hours,actual,gap:hours-actual,staff:Math.round(hours/8*1.2),error}
+  const names=assignedNames(rows)
+  const required=Math.round(hours/8*1.2)
+  return {lines,hours,actual,gap:hours-actual,names,required,staff:names.length || required,error}
 }
 
 export function savePlan(state,site,date,shift,rows,startTime,now=new Date()) {
@@ -65,7 +68,7 @@ export function savePlan(state,site,date,shift,rows,startTime,now=new Date()) {
   const index=state.planningDays.findIndex(p=>[p.site,p.date,p.shift].join('|')===key)
   if(started(state.planningDays[index],now,online)) throw Error('This shift has already started.')
   const plan={site,date,shift,startTime,plannedHours:result.hours,plannedStaff:result.staff,
-    plannedNames:[...new Set(rows.flatMap(r=>(r.assignments||[]).map(a=>a.name.trim())))],tasks:structuredClone(rows),sourceTitle:'Shift Plan',planVersion:state.planningDays[index]?.planVersion || 2}
+    plannedNames:result.names,tasks:structuredClone(rows),sourceTitle:'Shift Plan',planVersion:state.planningDays[index]?.planVersion || 2}
   if(index<0) state.planningDays.push(plan)
   else state.planningDays[index]=plan
 }

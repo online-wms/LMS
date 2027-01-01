@@ -1,3 +1,4 @@
+import {stageClockReports} from './clockImport.js'
 import {siteMatches} from './planMatch.js'
 import {readClock,shift,plus,time,weekLabel,corrected} from './clock.js'
 import {exportWeek} from './timesheet.js'
@@ -5,7 +6,7 @@ import {warningLetter} from "./warning.js"
 import {download,prepare,summary,exportStats,mondayOf,today} from './attendance.js'
 import {calculate} from './policy.js'
 import {SITES} from './parsers.js'
-import {siteClock,agencyName,detectAgencies,activeAgencies,changeAgency,retiredAgency} from './agencies.js'
+import {siteClock,activeAgencies,changeAgency,retiredAgency} from './agencies.js'
 import {isProduction,isTestName} from './exclusions.js'
 
 function current(state){
@@ -64,9 +65,10 @@ export function clockView(state,h){
   </select></label>
   ${agency?button('newHire','+ Associate'):''}
   <label class="clock-option" title="Local rules add named clock departments to this site. Generic departments stay manual."><input type="checkbox" id="autoAgencies" ${db.autoAgencies!==false?'checked':''}> Auto-detect agencies</label>
-  <label class="primary file-button">Upload Standard Report<input id="clockFile" type="file" accept=".xls,.xlsx" ${agency?'':'disabled'}></label></div>
+  <label class="primary file-button">Upload Standard Report<input id="clockFile" type="file" multiple accept=".xls,.xlsx" ${agency?'':'disabled'}></label></div>
+  <small>Add daily, multi-day or weekly reports in any order. Blank cells keep earlier punches.</small>
   ${r?`<div class="controls">${select('dept','Clock department',['',...new Set([...r.people.filter(isProduction).map(p=>p.dept),...(db.roster.some(p=>p.agency===agency&&isProduction(p))?[agency]:[])])],r.dept)}
-  ${select('week','Week starting Monday',r.weeks,r.week)} <span>${h(r.file)}<small>${r.from} – ${r.to} · ${weekLabel(r.week)}</small></span></div>`:''}</section>
+  ${select('week','Week starting Monday',r.weeks,r.week)} <span>${r.manual?"":"Latest file · "}${h(r.file)}<small>${r.from} – ${r.to} · ${weekLabel(r.week)}</small></span></div>`:''}</section>
   ${r?.dept?`<section class="panel"><div class="controls"><div><strong>${picked.length} of ${people.length} selected · ${total.toFixed(2)} h</strong><small>${issues ? issues+" shifts need review. Draft totals exclude these shifts." : "No unresolved shifts in selection."}</small></div>
   ${button('toggle',picked.length===people.length?'Clear selection':'Select all')}
   <label class="clock-option"><input type="checkbox" id="reviewOnly" ${r.reviewOnly?'checked':''}> Needs review only</label>
@@ -89,7 +91,7 @@ export function bindClock(state,persist,render,toast){
   const form=dialog.querySelector('form')
   const save=async()=>{
     const top=root.querySelector('.scroll')?.scrollTop||0
-    try{await persist();render();const scroll=document.querySelector('.clock .scroll');if(scroll) scroll.scrollTop=top}catch(e){toast('Could not save. '+e.message,'error')}
+    try{await persist();render();const scroll=document.querySelector('.clock .scroll');if(scroll) scroll.scrollTop=top;return true}catch(e){toast('Could not save. '+e.message,'error')}
   }
   function ask(title,fields,submit,action='Save',notice=''){
     form.querySelector('.primary').textContent=action
@@ -107,7 +109,11 @@ export function bindClock(state,persist,render,toast){
       const label=document.createElement('label'),input=document.createElement(Array.isArray(type)?'select':'input')
       label.textContent=text
       if(Array.isArray(type)) type.forEach(v=>input.add(new Option(v||'Automatic',v)))
-      else input.type=type
+      else if(type==='time'){
+        input.placeholder='HH:MM'
+        input.pattern='([01][0-9]|2[0-3]):[0-5][0-9]'
+        input.title='24-hour time, e.g. 14:30'
+      }else input.type=type
       input.value=value
       input.maxLength=120
       label.append(input)
@@ -165,55 +171,32 @@ export function bindClock(state,persist,render,toast){
           r.dept=el.value
           break
         case 'clockFile': {
-          const file=el.files[0]
-          if(!file) return
-          const code=file.name.toUpperCase().match(/(?:CAL|VAN)\d{2}/)?.[0]
-          if(code && code!==site) throw Error('This file is for '+code+'. Switch sites before uploading.')
-          if(r&&!r.manual&&!confirm('Use this file for the weekly timesheet? Earlier selected records remain in statistics. Overlapping dates use the new file.')) {el.value='';return}
-          const report=readClock(await file.arrayBuffer())
-          if(!root.isConnected) return
-          report.file=file.name
-          if(db.autoAgencies!==false){
-            const removed=report.people.filter(p=>retiredAgency(state,site,p.dept))
-            if(removed.length){
-              el.value=''
-              if(removed.length===report.people.length) throw Error('All agencies in this report are deleted. Restore them using + New agency before importing.')
-              if(!confirm('Skip '+removed.length+' records for deleted agencies and import the rest? '+[...new Set(removed.map(p=>p.dept))].join(', '))) return
-              report.people=report.people.filter(p=>!retiredAgency(state,site,p.dept))
+          const files=[...el.files]
+          el.value=''
+          if(!files.length) return
+          const reports=[]
+          for(const file of files){
+            const code=file.name.toUpperCase().match(/(?:CAL|VAN)\d{2}/)?.[0]
+            if(code && code!==site) throw Error('This file is for '+code+'. Switch sites before uploading.')
+            const report=readClock(await file.arrayBuffer())
+            if(!root.isConnected) return
+            report.file=file.name
+            if(db.autoAgencies!==false){
+              const removed=report.people.filter(p=>retiredAgency(state,site,p.dept))
+              if(removed.length){
+                if(removed.length===report.people.length) throw Error('All agencies in this report are deleted. Restore them using + New agency before importing.')
+                if(!confirm('Skip '+removed.length+' records for deleted agencies and import the rest? '+[...new Set(removed.map(p=>p.dept))].join(', '))) return
+                report.people=report.people.filter(p=>!retiredAgency(state,site,p.dept))
+              }
             }
+            reports.push(report)
           }
-          const added=detectAgencies(db,report)
-          const matches=p=>p.dept.toLowerCase()===agency.toLowerCase()
-          if(db.autoAgencies!==false){
-            const own=report.people.filter(p=>matches(p)||!agencyName(p.dept))
-            if(!own.length){
-              db.index=db.agencies.indexOf(report.people[0].dept)
-              db.period={mode:'Weekly',start:db.reports[db.index].week}
-              const opened=db.agencies[db.index]
-              await save()
-              toast(added.length?'Added at '+site+' · '+added.join(', '):'Opened '+opened+'. Upload again here to replace its existing report.')
-              return
-            }
-            report.people=own
-          }
-          report.dept=report.people.find(matches)?.dept||''
-          report.people.forEach(p=>p.include=matches(p))
-          if(r){
-            db.history??={}
-            const list=db.history[db.index]??=[]
-            for(const p of r.people.filter(p=>p.include)) list.push(p)
-          }
-          if(db.confirmed?.[db.index]){
-            const verified=db.confirmed[db.index]
-            for(const key of Object.keys(verified)){
-              const [start,end]=key.split('_')
-              if(end ? start<=report.to && end>=report.from : start>=report.from.slice(0,7)&&start<=report.to.slice(0,7)) delete verified[key]
-            }
-          }
-          db.period={mode:'Weekly',start:report.week}
-          db.reports[db.index]=report
-          await save()
-          if(added.length) toast('Added at '+site+' · '+added.join(', '),'success')
+          const {staged,conflicts,added}=stageClockReports(db,reports)
+          if(conflicts.length && !confirm('Replace differing punches for '+conflicts.length+' clock ID/date entries? The last selected file with punches wins. Manual edits stay in place. Cancel to skip the entire upload.\n'+conflicts.slice(0,10).join('\n'))) return
+          const previous={...db}
+          Object.assign(db,staged)
+          if(!await save()){Object.assign(db,previous);return}
+          toast('Imported '+reports.length+' report(s) at '+site+(added.length?' · Added '+added.join(', '):''),'success')
           return
         }
         default:
@@ -329,7 +312,7 @@ export function bindClock(state,persist,render,toast){
         await supervisor(pin)
         resetVerification()
         if(p.approvals[date]) delete p.approvals[date]
-        else p.approvals[date]={name,at:new Date().toLocaleString('en-CA',{timeZone:'America/Vancouver',timeZoneName:'short'})}
+        else p.approvals[date]={name,at:new Date().toLocaleString('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZoneName:'short'})}
       })
     }
   }

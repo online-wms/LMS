@@ -1,3 +1,4 @@
+import {assignedNames,uniqueNames} from './shiftNames.js';
 import * as XLSX from 'xlsx';
 import {isTestName,isProduction} from './exclusions.js';
 
@@ -70,7 +71,7 @@ function number(value) {
 function splitNames(value) {
   return String(value ?? '').split(/[\n,;&]+/).map(clean).filter(name => {
     if (!name || /new trainees?|support|team|admin|notes?/i.test(name)) return false;
-    return /[a-z]/i.test(name);
+    return /\p{L}/u.test(name);
   }).map(name => name.replace(/\b\d{1,2}:\d{2}\s*(?:AM|PM)?\b/ig, '').trim()).filter(Boolean);
 }
 
@@ -85,7 +86,7 @@ export function parsePlanningWorkbook(arrayBuffer, now = new Date()) {
     for (let r = 0; r < data.length; r++) {
       const header = data[r].map(clean);
       const processCol = header.findIndex(v => /^process$/i.test(v));
-      const nameCol = header.findIndex(v => /^name$/i.test(v));
+      const nameCol = header.findIndex(v => /^(name|associates|assicuates)$/i.test(v));
       if (processCol < 0 || nameCol < 0) continue;
       const info = parsePlanTitle(data[r - 1]?.find(v => /\d{1,2}\s*\/\s*\d{1,2}/.test(clean(v))), now);
       if (!info) continue;
@@ -104,7 +105,14 @@ export function parsePlanningWorkbook(arrayBuffer, now = new Date()) {
         if (next.findIndex(v => /^process$/i.test(v)) >= 0) break;
         if (next.some(v => /\d{1,2}\s*\/\s*\d{1,2}.*Associates?/i.test(v))) break;
         const process = clean(data[rr][processCol]);
-        if (!process) continue;
+        if (!process) {
+          if (tasks.length) {
+            const extra = splitNames(data[rr][nameCol]);
+            tasks.at(-1).names.push(...extra);
+            extra.forEach(n => plannedNames.add(n));
+          }
+          continue;
+        }
         if (/^ttl|^req h\/?c/i.test(process)) continue;
         currentAccount = clean(data[rr][accountCol]) || currentAccount;
         const uph = number(data[rr][uphCol]);
@@ -118,11 +126,12 @@ export function parsePlanningWorkbook(arrayBuffer, now = new Date()) {
       const existing = planningDays.find(d => d.site === site && d.date === info.date && d.shift === info.shift);
       if (existing) {
         existing.plannedHours += plannedHours;
-        existing.plannedNames = [...new Set([...existing.plannedNames, ...plannedNames])];
-        existing.plannedStaff = Math.max(existing.plannedStaff, info.headcount, existing.plannedNames.length);
+        existing.plannedNames = uniqueNames([...existing.plannedNames, ...plannedNames]);
+        existing.plannedStaff = existing.plannedNames.length || Math.max(existing.plannedStaff, info.headcount);
         existing.tasks.push(...tasks);
       } else {
-        planningDays.push({ site, date: info.date, shift: info.shift, plannedHours, plannedStaff: Math.max(info.headcount, plannedNames.size), plannedNames: [...plannedNames], tasks, sourceTitle: info.title });
+        const names = uniqueNames(plannedNames);
+        planningDays.push({ site, date: info.date, shift: info.shift, plannedHours, plannedStaff: names.length || info.headcount, plannedNames: names, tasks, sourceTitle: info.title });
       }
       r = Math.max(r, rr - 1);
     }
@@ -278,8 +287,8 @@ export function combineDaily(planningDays, actualDays, overrides = {}) {
   for (const p of planningDays) {
     const shift = p.shift || p.shifts?.[0] || 'Unspecified';
     const names = p.plannedNames || [];
-    const plannedNames = names.filter(n=>!isTestName(n));
-    const plannedStaff = Math.max(0,(p.plannedStaff || 0)-(names.length-plannedNames.length));
+    const plannedNames = p.planVersion && p.tasks?.some(t=>t.assignments?.length) ? assignedNames(p.tasks) : uniqueNames(names);
+    const plannedStaff = plannedNames.length || Math.max(0,(p.plannedStaff || 0)-names.length);
     map.set(`${p.site}|${p.date}|${shift}`, { ...p, plannedNames, plannedStaff, shift, actualHours: 0, actualStaff: 0, actualNames: [] });
   }
   for (const a of actualDays) {

@@ -10,6 +10,12 @@ import customers from './customers.json'
 import {online,account,saveSharedPlan} from './online.js'
 import {commitPlan,keyedRows} from './planMerge.js'
 
+const timeAttributes='type="text" inputmode="numeric" placeholder="HH:MM" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" title="24-hour time, e.g. 14:30" autocomplete="off" required'
+
+function formatTimeInput(input){
+  if(/^\d{4}$/.test(input.value)) input.value=input.value.slice(0,2)+':'+input.value.slice(2)
+}
+
 let date, shift, escape
 const drafts=new WeakMap()
 const storageKey=()=> 'lms:plan-drafts:'+account.username
@@ -87,7 +93,7 @@ export function planView(state,html) {
       <div class="plan-bar">
         <label>Date <input type="date" id="planDate" value="${escape(date)}" required></label>
         <label>Shift <select id="planShift">${shifts.map(v=>`<option ${v===shift?'selected':''}>${escape(v)}</option>`).join('')}<option value="+">Other shift…</option></select></label>
-        <label>Start (${online ? 'site' : 'device'} time) <input type="time" id="planStart" required></label>
+        <label>Start (${online ? 'site' : 'device'} time) <input ${timeAttributes} id="planStart"></label>
         <select id="planHistory" aria-label="Saved plans"><option value="">Saved plans (${history.length})${unsaved.length?' · Drafts ('+unsaved.length+')':''}</option>${unsaved.map(key=>`<option value="${escape(key)}">Draft · ${escape(key)}</option>`).join('')}${history.map(p=>`<option>${escape(p.date+' '+p.shift)}</option>`).join('')}</select>
         <button class="secondary" id="openEntry">Enter values</button>
         <button class="secondary" id="unlock">Unlock standards</button>
@@ -101,7 +107,7 @@ export function planView(state,html) {
       <div id="planNames" role="listbox" aria-label="Associates" popover="manual"></div>
       <div class="table-scroll"><table><thead><tr><th>Function</th>${Object.entries(labels).map(([key,title])=>`<th ${noteFields.includes(key)?'data-note="'+key+'"':''}>${title}</th>`).join('')}</tr></thead><tbody></tbody></table></div>
       <div class="plan-bar"><button class="secondary" data-add="Customer">+ Customer</button><button class="secondary" data-add="Special Tasks">+ Special task</button>
-      <small>Hours = volume ÷ UPH · Gap = hours − actual · Total H/C = round(hours ÷ 8 × 1.2)</small></div>
+      <small>Hours = volume ÷ UPH · Gap = hours − actual · Assigned H/C counts each name once per shift · Required H/C = round(hours ÷ 8 × 1.2) · Enter times as 14:30 or 1430</small></div>
     </article>
     <dialog><form><h2>Unlock standards</h2><p>Changes apply to this plan only.</p>
     <label>Supervisor PIN <input type="password" required autocomplete="off"></label><p role="alert"></p>
@@ -179,7 +185,7 @@ export function bindPlan(state,persist,render,toast,applyShared) {
     find('#exportPlan').disabled=cache.has(key)
     find('dialog[open]')?.close()
   }
-  start.oninput=()=>dirty()
+  start.oninput=()=>{formatTimeInput(start);dirty()}
   function updateExport(){
     find('#exportPlan').disabled=!saved || cache.has(key)
     find('#exportPlan').title=find('#exportPlan').disabled?'Save changes before exporting':'Download saved plan'
@@ -232,7 +238,7 @@ export function bindPlan(state,persist,render,toast,applyShared) {
       const attr='data-slot="'+j+'" aria-label="'+(isName?'Name':'SoS')+label+'"'
       return '<div class="slot">'+(isName?
         '<input '+attr+' data-field="name" role="combobox" aria-autocomplete="list" aria-controls="planNames" aria-expanded="false" autocomplete="off" required maxlength="100" placeholder="Name" value="'+escape(person.name)+'">':
-        '<input '+attr+' data-field="sos" type="time" required value="'+escape(person.sos)+'"><button type="button" data-drop="'+j+'" aria-label="Remove'+label+'">×</button>')+'</div>'
+        '<input '+attr+' data-field="sos" '+timeAttributes+' value="'+escape(person.sos)+'"><button type="button" data-drop="'+j+'" aria-label="Remove'+label+'">×</button>')+'</div>'
     }).join('')
     const empty=people.some(a=>!a.name && !a.sos)
     return '<td class="assign">'+items+(isName?'<button type="button" data-assign="'+i+'" '+(empty?'hidden':'')+'>+ Associate</button>':'')+'</td>'
@@ -275,7 +281,11 @@ export function bindPlan(state,persist,render,toast,applyShared) {
         const numeric=['volume','actual','uph'].includes(k)
         return `<td class="${standard?'standard':''}"><input ${attr} ${standard&&!unlocked?'readonly tabindex="-1"':''} ${numeric?'type="text" inputmode="decimal" autocomplete="off" spellcheck="false"':''} value="${value}"></td>`
       }).join('')
-      return `<tr><td class="standard">${escape(r.group)} ${remove?'<button type="button" aria-label="Remove row" data-remove="'+i+'">×</button>':''}</td>${fields}</tr>`
+      const grouped=!legacy && ['IB','IC','OB'].includes(r.group)
+      if(grouped && rows[i-1]?.group===r.group) return `<tr>${fields}</tr>`
+      let span=1
+      while(grouped && rows[i+span]?.group===r.group) span++
+      return `<tr><td class="standard function" rowspan="${span}">${escape(r.group)} ${remove?'<button type="button" aria-label="Remove row" data-remove="'+i+'">×</button>':''}</td>${fields}</tr>`
     }).join('')
     sizeNotes()
     find('#unlock').textContent=unlocked?'Lock standards':'Unlock standards'
@@ -308,7 +318,7 @@ export function bindPlan(state,persist,render,toast,applyShared) {
     result.lines.forEach((line,i)=>{
       for(const k of ['hours','gap']) tbody.rows[i].querySelector('[data-result="'+k+'"]').textContent=fmt(line?.[k])
     })
-    find('.plan-summary').innerHTML=`<span>Total Hours <b>${fmt(result.hours)}</b></span><span>Actual <b>${fmt(result.actual)}</b></span><span>Total Gap <b>${fmt(result.gap)}</b></span><span>Total H/C <b>${result.staff}</b></span><small>${escape(result.error||[...notes].join(" · "))}</small>`
+    find('.plan-summary').innerHTML=`<span>Total Hours <b>${fmt(result.hours)}</b></span><span>Actual <b>${fmt(result.actual)}</b></span><span>Total Gap <b>${fmt(result.gap)}</b></span><span>Assigned H/C <b>${result.names.length}</b></span><span>Required H/C <b>${result.required}</b></span><small>${escape(result.error||[...notes].join(" · "))}</small>`
   }
   function commitInput(el){
     const action=el.selectedOptions?.[0]?.dataset.action
@@ -320,6 +330,7 @@ export function bindPlan(state,persist,render,toast,applyShared) {
     }
     if(el.dataset.field && !el.disabled && !startedAlready()){
       const person=rows[el.closest('tr').sectionRowIndex].assignments[el.dataset.slot]
+      if(el.dataset.field==='sos') formatTimeInput(el)
       person[el.dataset.field]=el.value.trim()
       const row=el.closest('tr')
       row.querySelector('[data-assign]').hidden=rows[row.sectionRowIndex].assignments.some(a=>!a.name && !a.sos)

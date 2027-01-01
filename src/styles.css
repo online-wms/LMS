@@ -176,6 +176,8 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 #planner .table-scroll{max-height:60vh}
 #planner table{border-collapse:separate;border-spacing:0;font-size:13px;table-layout:fixed;width:1800px}
 #planner th{position:sticky;top:0;z-index:1;background:var(--panel);padding:10px 6px;text-transform:none;letter-spacing:0}
+#planner #planStart{width:85px}
+#planner :is(#planStart,[data-field=sos]){font-variant-numeric:tabular-nums}
 #planner th:first-child{width:116px}
 #planner th:nth-child(2){width:270px}
 #planner th:nth-child(3),#planner th:nth-child(4){width:122px}
@@ -185,7 +187,7 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 #planner td.plan-note{vertical-align:top;white-space:normal}
 #planner .plan-note textarea{display:block;box-sizing:border-box;width:100%;min-height:36px;padding:8px 6px;border:0;border-radius:0;color:#15232c;background:white;font:inherit;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
 #planner .plan-note textarea:disabled{opacity:1}
-#planner td:first-child,#planner td.num{padding:0 7px;font-weight:600}
+#planner td.function,#planner td.num{padding:0 7px;font-weight:600}
 #planner td button{float:right;color:#872b24;border:0;background:transparent}
 #planner :is(#newCustomer,#retireCustomer) form{display:grid;gap:12px;max-width:min(360px,75vw)}
 #planner :is(#newCustomer,#retireCustomer) label{display:grid;gap:5px}

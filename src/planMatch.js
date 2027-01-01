@@ -1,9 +1,10 @@
+import {shiftNameKey} from './shiftNames.js'
 import {validTime} from '../electron/shiftTime.mjs'
 import {isProduction,isTestName} from './exclusions.js'
 
 // Keep clock results out of locked plan records and recompute after edits and reimports.
 const byPerson=new WeakMap()
-const key=(date,name)=>JSON.stringify([date,String(name).normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()])
+const key=(date,name)=>JSON.stringify([date,shiftNameKey(name)])
 export const assignmentKey=(plan,person)=>JSON.stringify([plan.site,key(plan.date,person.name),plan.shift,person.sos])
 export const matchFor=(p,date)=>byPerson.get(p)?.get(date)
 export function siteMatches(state,site){

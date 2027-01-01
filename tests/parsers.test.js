@@ -76,3 +76,15 @@ test('operational events can be filtered by site, agency and shift', () => {
   expect(matchesIncidentFilters({ site: 'CAL01', agency: 'Maverick', shift: 'Night' }, filters)).toBe(false);
   expect(matchesIncidentFilters({ site: 'CAL01', agency: 'MAVERICK STAFFING' }, { ...filters, shift: 'All' })).toBe(true);
 });
+
+test('plan imports accept merged associate rows and count unique names per shift',()=>{
+  const plan=[
+    ['11/12 Day - 3 Associates'],
+    ['Function','Process','UPH','Volume','Assicuates'],
+    ['IB','Offload',2,8,'Ann Li'],
+    [null,null,null,null,'Bo'],
+    ['OB','Picking',2,4,'ANN LI']
+  ]
+  const result=parsePlanningWorkbook(workbookBuffer({'CAL01 Shift Plan':plan}),new Date(2026,10,12))
+  expect(result.planningDays[0]).toMatchObject({plannedStaff:2,plannedHours:6,plannedNames:['Ann Li','Bo']})
+})

@@ -51,11 +51,23 @@ test('multiple start times share one process without duplicating hours or notes'
     assignments:[{name:'AAA',sos:'08:00'},{name:'BBB',sos:'09:00'}]})
   const bytes=planExcel({site:'CAL01',shift:'Day',date:'2032-04-01',startTime:'08:00',tasks})
   const s=read(bytes,{type:'array',cellStyles:true}).Sheets['Shift Plan']
-  expect([s.K4.v,s.K5.v,s.L4.w,s.L5.w]).toEqual(['AAA','BBB','8:00','9:00'])
+  expect([s.K4.v,s.K5.v,s.L4.w,s.L5.w]).toEqual(['AAA','BBB','08:00','09:00'])
   expect([s.N4.v,s.O4.v,s.P4.v]).toEqual(['Site','Admin','Legacy note'])
   expect(s.K4.s.fgColor.rgb).toBe('FFFF00')
   expect(s.H25.v).toBe(2)
   expect(s.H25.f).toBe('SUM(H4:H23)')
   expect(s.J6.f).toBe('H6-N(I6)')
   expect(s['!merges']).toContainEqual({s:{c:7,r:3},e:{c:7,r:4}})
+})
+
+test('grouped functions keep assignment rows and separate required and assigned counts',()=>{
+  const tasks=newPlan()
+  tasks[0].volume=10
+  tasks[0].assignments=[{name:'Ann',sos:'00:00'}]
+  tasks[1].assignments=[{name:'ANN',sos:'14:15'}]
+  const sheet=read(planExcel({site:'CAL01',date:'2099-01-01',startTime:'00:00',tasks,planVersion:2}),{type:'array',cellStyles:true}).Sheets['Shift Plan']
+  expect(sheet['!merges']).toContainEqual({s:{c:1,r:3},e:{c:1,r:8}})
+  expect([sheet.L4.w,sheet.L5.w]).toEqual(['00:00','14:15'])
+  expect([sheet.H25.v,sheet.H26.v,sheet.R4.v,sheet.R5.v]).toEqual([3,1,1,0])
+  expect(sheet['!cols'][16].hidden).toBe(true)
 })

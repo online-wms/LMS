@@ -16,7 +16,7 @@ export function readClock(data) {
   if(!sheet) throw Error('Choose a Standard Report with an Attendance Record Report sheet.')
   const rows=X.utils.sheet_to_json(sheet,{header:1,defval:'',blankrows:true,raw:false})
   const range=rows.findIndex(row=>row.join(' ').includes('Att. Time'))
-  const [from,to]=rows[range]?.join(' ').match(/\d{4}-\d\d-\d\d/g)||[]
+  const [from,to=from]=rows[range]?.join(' ').match(/\d{4}-\d\d-\d\d/g)||[]
   if(!to || from>to || plus(from,30)<to) throw Error('Expected a clock range of 1–31 days.')
   const dates=[], people=[], weeks=new Set()
   for(let d=from;d<=to;d=plus(d,1)){
