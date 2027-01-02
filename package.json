@@ -1,6 +1,6 @@
 {
   "name": "staffing-agency-evaluation",
-  "version": "2.2.12",
+  "version": "2.2.13",
   "type": "module",
   "private": true,
   "description": "Offline staffing agency evaluation for CAL01, VAN01 and VAN02",

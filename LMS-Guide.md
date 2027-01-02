@@ -1,4 +1,4 @@
-# LMS v2.2.12 for Windows
+# LMS v2.2.13 for Windows
 
 Attendance works offline. Export a JSON backup from Overview before upgrading. The Windows build uses the same local data folder as Staffing Agency Evaluation. Keep backups and timesheets private.
 
@@ -75,6 +75,8 @@ Choose **Updates** beside the theme switch in the top bar from any module. LMS c
 
 
 ## Reviewing shifts and detecting agencies in v2.2.6
+
+**Needs review only** includes unresolved late arrivals as well as invalid punches and schedule conflicts. **Review** followed by **Save** acknowledges lateness while retaining the attendance code. **Approve exception** waives it. A change to punches or the scheduled start can return a shift to review. Valid late arrivals keep their payable hours and can be exported on a final timesheet. Use **Week starting Monday** to review older saved weeks. Re-export earlier workbooks to use the corrected 24-hour start and end formats.
 
 **Needs review only** filters the selected associates for the displayed week. When no one is selected it shows unresolved shifts for everyone. Clear the filter to see resolved shifts. Editing a shift keeps its original associate and date, and resolving it removes it from the filtered view. Export uses the full selection.
 

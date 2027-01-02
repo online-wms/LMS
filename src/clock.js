@@ -45,6 +45,18 @@ export function readClock(data) {
   return {from,to,people,weeks:[...weeks],week:[...weeks].find(w=>w>=from && plus(w,6)<=to)||monday(from)}
 }
 
+// Acknowledging lateness must not waive a policy event or change payable hours.
+function reviewKey(person,date,a,policy){
+  return JSON.stringify([a,person.days[date]||[],policy.scheduled,policy.source,policy.type])
+}
+
+export function markReviewed(person,date){
+  const a=person.edits[date]??person.days[date]
+  person.reviewed??={}
+  if(a?.length) person.reviewed[date]=reviewKey(person,date,a,calculate(person,date,a))
+  else delete person.reviewed[date]
+}
+
 export function shift(person,date) {
   const a=person.edits[date]??person.days[date]
   if(!a?.length) return null
@@ -55,7 +67,9 @@ export function shift(person,date) {
   for(let i=1;i<a.length-1;i+=2) rest+=a[i+1]-a[i]
   const invalid=!validPunches(person,date,a,start)
   const review=Boolean(invalid || policy.conflict || person.schedule?.[date]?.status==='No call / no show')
-  return {a,...policy,end,rest,invalid:review,hours:review?0:Math.max(0,end-start-rest)/60}
+  const pendingLate=!!(!review && policy.lateMinutes && !policy.approval &&
+    person.reviewed?.[date]!==reviewKey(person,date,a,policy))
+  return {a,...policy,end,rest,invalid:review,pendingLate,needsReview:review||pendingLate,hours:review?0:Math.max(0,end-start-rest)/60}
 }
 
 export function corrected(value) {

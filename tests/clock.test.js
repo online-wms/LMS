@@ -48,12 +48,12 @@ it('exports template and applies one exception only',()=>{
   const p=example()
   p.edits['2026-12-02']=[]
   const s=reopen([p])
-  expect([s.A2.v,s.B2.v,s.C2.v,s.K2.w,s.L2.v,s.M2.w,s.N2.w,s.AI30.w]).toEqual(['CAL01','Speedy','A & B','8:01',29,'18:50','10.33','10.33'])
+  expect([s.A2.v,s.B2.v,s.C2.v,s.K2.w,s.L2.v,s.M2.w,s.N2.w,s.AI30.w]).toEqual(['CAL01','Speedy','A & B','08:01',29,'18:50','10.33','10.33'])
   expect(s.A28.v).toBe('OFFLOADING')
   expect(s.AI30.f).toBe('SUM(AI2:AI29)')
   p.approvals[date]={name:'Test'}
   indexPolicy([p])
-  expect(reopen([p]).K2.w).toBe('8:01')
+  expect(reopen([p]).K2.w).toBe('08:01')
   expect(shift(p,date).hours).toBeCloseTo(10+20/60)
 })
 it('expands beyond 26 associates and handles overnight breaks',()=>{

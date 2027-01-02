@@ -41,7 +41,8 @@ export function calculate(p,date,a){
   const code=base?(p.levels?.[date]||base):''
   const manual=!approval && rule.paidStart!=null
   const start=manual?rule.paidStart:a[0]
-  return {type,scheduled,source,conflict,base,code,start,manual,approval}
+  const lateMinutes=Math.max(0,actual-scheduled)
+  return {type,scheduled,source,conflict,base,code,start,manual,approval,lateMinutes}
 }
 export function validPunches(p,date,a,start){
   if(!a.length || a.length%2 || a.some((t,i)=>i && t<=a[i-1]) || a.at(-1)-a[0]>960) return false

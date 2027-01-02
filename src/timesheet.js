@@ -6,9 +6,10 @@ import {shift,plus,weekLabel,time} from './clock.js'
 const xml = s => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const col=utils.encode_col
 const paid=Array.from({length:7},(_,i)=>col(9+i*4))
+const clockColumns=new Set(paid.flatMap((_,i)=>[col(6+4*i),col(8+4*i)]))
 const formula=(f,v)=>'<f>'+xml(f)+'</f><v>'+v+'</v>'
 
-export function exportWeek(site,agency,week,people,{draft=false}={}){
+export function exportWeek(site,agency,week,people,{draft=false,recordFor=p=>p}={}){
   if(isTestName(agency)) throw Error('Select a staffing agency to export.')
   people=people.filter(isProduction)
   const offset=Math.max(0,people.length-26)
@@ -25,7 +26,8 @@ export function exportWeek(site,agency,week,people,{draft=false}={}){
       Object.assign(fields,{A:site,B:agency,C:person?.name??'Waiting Hours',D:person?.position|| (person?'GL':'Offloading')})
       let sum=0
       paid.forEach((key,i)=>{
-        const day=person && shift(person,plus(week,i))
+        const date=plus(week,i)
+        const day=person && shift(recordFor(person,date),date)
         const [a,b,c]=[6,7,8].map(j=>col(j+4*i))
         if(day){
           if(day.invalid){
@@ -51,12 +53,15 @@ export function exportWeek(site,agency,week,people,{draft=false}={}){
     if(draft && index===30) fields.AJ="DRAFT • Totals exclude shifts marked Review"
     if(index===30) for(const [k,v] of Object.entries(totals)) formulas[k]=formula('SUM('+k+'2:'+k+(r-1)+')',v)
     const line=rows[index-1].replace(/<row r="\d+"/,'<row r="'+r+'"').replace(/<c r="([A-Z]+)\d+" s="(\d+)"(?:\/>| t="inlineStr">.*?<\/c>)/g,(original,k,s)=>{
+      // Template style 13 is the integer variant of time style 12.
+      // Only change start/end cells, preserving break minutes and paid hours.
+      if((person || index<=27 || index===29) && clockColumns.has(k) && s==='13') s='12'
       const tag='<c r="'+k+r+'" s="'+s+'"'
       const v=fields[k]
       if(formulas[k]) return tag+'>'+formulas[k]+'</c>'
       if(typeof v==='number') return tag+'><v>'+v+'</v></c>'
       if(v!=null) return tag+' t="inlineStr"><is><t>'+xml(v)+'</t></is></c>'
-      return original.replace(/r="[A-Z]+\d+"/,'r="'+k+r+'"')
+      return original.replace(/s="\d+"/,'s="'+s+'"').replace(/r="[A-Z]+\d+"/,'r="'+k+r+'"')
     })
     output.push(line)
   }
@@ -64,6 +69,7 @@ export function exportWeek(site,agency,week,people,{draft=false}={}){
     .replace('A28:B28','A'+(28+offset)+':B'+(28+offset)).replace('E2:F29','E2:F'+(29+offset)).replace('A1:AJ31','A1:AJ'+(31+offset))
   const zip=CFB.utils.cfb_new()
   for(let [path,val] of Object.entries(template)){
+    if(path==='xl/styles.xml') val=val.replace('formatCode="h:mm"','formatCode="hh:mm"')
     if(path===sheetPath) val=worksheet
     if(path==='xl/workbook.xml') val=val.replace('"WEEK"','"'+weekLabel(week)+'"')
     if(path.startsWith('docProps/')) val=val.replace(/<([:\w]+)[^>]*><\/\1>/g,'')

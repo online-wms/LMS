@@ -32,6 +32,7 @@ export function mergeClockReport(db,index,incoming,conflicts){
     for(const date of new Set([...Object.keys(before),...Object.keys(existing.days)])){
       if(before[date]?.join()!==existing.days[date]?.join()){
         changed.add(date)
+        if(existing.reviewed) delete existing.reviewed[date]
         if(!existing.edits?.[date] && existing.approvals) delete existing.approvals[date]
       }
     }

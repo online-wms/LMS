@@ -1,6 +1,6 @@
 import {stageClockReports} from './clockImport.js'
 import {siteMatches} from './planMatch.js'
-import {readClock,shift,plus,time,weekLabel,corrected} from './clock.js'
+import {readClock,shift,plus,time,weekLabel,corrected,markReviewed} from './clock.js'
 import {exportWeek} from './timesheet.js'
 import {warningLetter} from "./warning.js"
 import {download,prepare,summary,exportStats,mondayOf,today} from './attendance.js'
@@ -18,33 +18,56 @@ function current(state){
   if(report && isTestName(report.dept)) report.dept=''
   const dates=report?Array.from({length:7},(_,i)=>plus(report.week,i)):[]
   const people=roster.filter(p=>p.manual || (p.dept===report.dept && dates.some(d=>p.days[d]||p.edits[d]||p.schedule?.[d])))
-  return {site,db,agency,report,dates,people,index}
+  // Older versions archived whole reports. Use the same latest ID/date
+  // records as statistics, without copying archived punches into a new import.
+  const history=(db.history?.[db.index]||[]).filter(isProduction)
+  const archived=new Set(history)
+  const weeks=new Set(report?.weeks)
+  const seen=new Set(people.map(p=>String(p.id)))
+  for(const [id,byDay] of index){
+    for(const [date,p] of byDay){
+      if(!archived.has(p) || !report || p.dept!==report.dept) continue
+      weeks.add(mondayOf(date))
+      if(dates.includes(date) && !seen.has(id)){
+        people.push(p)
+        seen.add(id)
+      }
+    }
+  }
+  const recordFor=(p,d)=>{
+    const owner=index.get(String(p.id))?.get(d)
+    return owner && owner.dept===p.dept ? owner : p
+  }
+  return {site,db,agency,report,dates,people,index,recordFor,history,weeks:[...weeks].sort()}
 }
 const punches=a=>a.map(n=>time(n%1440)).join(' ')
 const button=(id,label)=>'<button class="secondary" id="'+id+'">'+label+'</button>'
 
 export function clockView(state,h){
-  const {site,db,agency,report:r,dates,people,index}=current(state)
+  const {site,db,agency,report:r,dates,people,index,recordFor,history,weeks}=current(state)
   const select=(id,label,list,value)=>`<label>${label}<select id="${id}">${list.map(v=>`<option value="${h(v)}" ${value===v?'selected':''}>${h(v)}</option>`).join('')}</select></label>`
   const picked=people.filter(p=>p.include)
   const choices=activeAgencies(state,site)
-  let issues=0,total=0,planned=0,estimated=0,overrides=0,conflicts=0
-  const rows=people.map((p,i)=>{
+  let issues=0,late=0,total=0,planned=0,estimated=0,overrides=0,conflicts=0
+  const rows=people.map((person,i)=>{
     const lines=dates.map(d=>{
+      const p=recordFor(person,d)
       const s=shift(p,d)
       const policy=calculate(p,d,s?.a||[])
-      if(p.include && s){
+      if(person.include && s){
         if(policy.conflict) conflicts++
         else if(policy.source==='Shift Plan') planned++
         else if(policy.source==='Confirmed') overrides++
         else estimated++
       }
-      if(p.include && s?.invalid) issues++
-      if(p.include && s) total+=s.hours
-      if(r.reviewOnly && (!s?.invalid || (picked.length && !p.include))) return ''
+      if(person.include && s?.invalid) issues++
+      if(person.include && s?.pendingLate) late++
+      if(person.include && s) total+=s.hours
+      if(r.reviewOnly && (!s?.needsReview || (picked.length && !person.include))) return ''
       return `<tr data-person="${i}" data-date="${d}"><td>${d.slice(5)}</td>
       <td>${punches(p.days[d]||[])||'—'}${p.edits[d]?'<small>Edited · '+(punches(p.edits[d])||'Excluded')+'</small>':''}
-      <small>${s||p.schedule?.[d]?.status?policy.conflict || policy.type+' · '+time(policy.scheduled)+' · '+policy.source:''} ${policy.code?' · '+policy.code:''} ${h(p.schedule?.[d]?.status||'')}</small></td>
+      <small>${s||p.schedule?.[d]?.status?policy.conflict || policy.type+' · '+time(policy.scheduled)+' · '+policy.source:''} ${policy.code?' · '+policy.code:''} ${h(p.schedule?.[d]?.status||'')}</small>
+      ${s?.lateMinutes && !s.invalid?'<small><b>'+s.lateMinutes+' min late</b> · '+(s.approval?'Approved':s.pendingLate?'Needs review':'Reviewed')+'</small>':''}</td>
       <td>${s?time(s.start%1440)+(s.start>=1440?' +1':''):'—'}${s?.manual?'<small>Adjusted</small>':''}</td><td>${s&&!s.invalid?s.rest:'—'}</td><td>${s&&!s.invalid?time(s.end%1440)+(s.end>=1440?' +1':''):'—'}</td>
       <td>${s?.invalid?'<b>Review</b>':s?s.hours.toFixed(2):'—'}</td>
       <td><button data-action="edit">Review</button>
@@ -52,6 +75,7 @@ export function clockView(state,h){
       ${policy.approval?'<small>'+h(policy.approval.name)+' · '+h(policy.approval.at)+'</small>':''}</td></tr>`
     }).join('')
     if(!lines) return ''
+    const p=person
     return `<tr class="person"><td colspan="7"><label><input type="checkbox" data-include="${i}" ${p.include?'checked':''}> ${h(p.name)} · ID ${h(p.id)}</label> ${p.night?' · Check overnight dates':''} <button data-person-edit="${i}">Edit name / position</button></td></tr>${lines}`
   }).join('')
   return `<div class="clock"><div class="page-title"><div><p>ATTENDANCE</p><h1>Clock reports</h1><span>Prepare a Monday–Sunday timesheet from a local clock file.</span></div>
@@ -67,14 +91,14 @@ export function clockView(state,h){
   <label class="clock-option" title="Local rules add named clock departments to this site. Generic departments stay manual."><input type="checkbox" id="autoAgencies" ${db.autoAgencies!==false?'checked':''}> Auto-detect agencies</label>
   <label class="primary file-button">Upload Standard Report<input id="clockFile" type="file" multiple accept=".xls,.xlsx" ${agency?'':'disabled'}></label></div>
   <small>Add daily, multi-day or weekly reports in any order. Blank cells keep earlier punches.</small>
-  ${r?`<div class="controls">${select('dept','Clock department',['',...new Set([...r.people.filter(isProduction).map(p=>p.dept),...(db.roster.some(p=>p.agency===agency&&isProduction(p))?[agency]:[])])],r.dept)}
-  ${select('week','Week starting Monday',r.weeks,r.week)} <span>${r.manual?"":"Latest file · "}${h(r.file)}<small>${r.from} – ${r.to} · ${weekLabel(r.week)}</small></span></div>`:''}</section>
-  ${r?.dept?`<section class="panel"><div class="controls"><div><strong>${picked.length} of ${people.length} selected · ${total.toFixed(2)} h</strong><small>${issues ? issues+" shifts need review. Draft totals exclude these shifts." : "No unresolved shifts in selection."}</small></div>
+  ${r?`<div class="controls">${select('dept','Clock department',['',...new Set([...[...r.people,...history].filter(isProduction).map(p=>p.dept),...(db.roster.some(p=>p.agency===agency&&isProduction(p))?[agency]:[])])],r.dept)}
+  ${select('week','Week starting Monday',weeks,r.week)} <span>${r.manual?"":"Latest file · "}${h(r.file)}<small>Selected week · ${weekLabel(r.week)}</small></span></div>`:''}</section>
+  ${r?.dept?`<section class="panel"><div class="controls"><div><strong>${picked.length} of ${people.length} selected · ${total.toFixed(2)} h</strong><small>${issues?issues+" with punch or schedule issues excluded from draft totals. ":""}${late?late+(late===1?" late arrival":" late arrivals")+" to review. Valid hours included.":""}${!issues&&!late?"No unresolved shifts in selection.":""}</small></div>
   ${button('toggle',picked.length===people.length?'Clear selection':'Select all')}
   <label class="clock-option"><input type="checkbox" id="reviewOnly" ${r.reviewOnly?'checked':''}> Needs review only</label>
   <button id="download" class="primary" ${!picked.length?"disabled":""}>${issues?"Export Draft Timesheet":"Export Final Timesheet"}</button></div>
   <p>Scheduled starts · ${planned} from Shift Plan · ${overrides} confirmed manually · ${estimated} estimated · ${conflicts} conflicting. ${conflicts?'Check names and scheduled starts in Review.':''}</p>
-  <p>${r.reviewOnly?(rows?'Showing unresolved shifts '+(picked.length?'for selected associates':'for all associates')+'. Exports keep the full selection.':'No shifts need review in this selection. Clear the filter to see all shifts.'):'Confirm that selected associates belong to '+h(agency)+'. Review missing or repeated punches and two-punch days. +1 means next day.'}</p>
+  <p>${r.reviewOnly?(rows?'Showing unresolved shifts '+(picked.length?'for selected associates':'for all associates')+'. Exports keep the full selection.':'No shifts need review in this selection. Clear the filter to see all shifts.'):'Confirm that selected associates belong to '+h(agency)+'. Review late arrivals, missing or repeated punches and two-punch days. +1 means next day.'}</p>
   <div class="scroll"><table><thead><tr><th>Date</th><th>Clock punches</th><th>Paid SoS</th><th>Break min</th><th>EoS</th><th>Paid h</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div></section>`:
   !agency?'<section class="panel empty">Choose + New agency to add or restore an agency.</section>':
   `<section class="panel empty"><h3>${r?'Choose the clock department for '+h(agency):'No clock report for '+h(agency)+' at '+site}</h3><p>${r?'If the clock uses Company for everyone, select the associates for this agency individually.':'Upload an .xls or .xlsx containing the Attendance Record Report sheet.'}</p></section>`}
@@ -85,7 +109,7 @@ export function clockView(state,h){
 import {digest,pinRequired} from './supervisor.js'
 
 export function bindClock(state,persist,render,toast){
-  const {site,db,agency,report:r,people,index}=current(state)
+  const {site,db,agency,report:r,people,index,recordFor,dates}=current(state)
   const root=document.querySelector('.clock')
   const dialog=root.querySelector('dialog')
   const form=dialog.querySelector('form')
@@ -256,9 +280,8 @@ export function bindClock(state,persist,render,toast){
     if(el.id==='download'){
       try{
         const selected=people.filter(p=>p.include)
-        const {dates}=current(state)
-        const draft=selected.some(p=>dates.some(date=>shift(p,date)?.invalid))
-        const bytes=exportWeek(site,agency,r.week,selected,{draft})
+        const draft=selected.some(p=>dates.some(date=>shift(recordFor(p,date),date)?.invalid))
+        const bytes=exportWeek(site,agency,r.week,selected,{draft,recordFor})
         const link=document.createElement('a')
         link.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
         link.download='('+agency+') '+site+(draft?' DRAFT Timesheet ':' Final Timesheet ')+weekLabel(r.week)+'.xlsx'
@@ -276,7 +299,7 @@ export function bindClock(state,persist,render,toast){
     }
     if(!el.dataset.action) return
     const {person,date}=el.closest('tr').dataset
-    const p=people[person],s=shift(p,date)
+    const p=recordFor(people[person],date),s=shift(p,date)
     const title=p.name+' · '+date
     if(el.dataset.action==='edit'){
       const rule=p.schedule?.[date]||{}
@@ -297,21 +320,33 @@ export function bindClock(state,persist,render,toast){
           if(a.at(-1)>=1440 && paidStart<a[0] && paidStart<720) paidStart+=1440
           if(paidStart>=a[1] || a.at(-1)-paidStart>960) throw Error('Paid SoS must be before the first break or clock-out and within 16 hours of clock-out.')
         }
+        // A review alone must not create a payroll override or clear period confirmations.
+        if(s?.pendingLate && a.join()===s.a.join() && type===(rule.type||'') &&
+           scheduled===rule.start && paidStart===rule.paidStart && status===(rule.status||'')){
+          if(reason || p.reasons?.[date]) (p.reasons??={})[date]=reason
+          markReviewed(p,date)
+          return
+        }
         p.schedule??={}
         p.schedule[date]={type,start:scheduled,paidStart,status}
         resetVerification()
-        p.edits[date]=a
+        // Acknowledging valid punches alone must not freeze them against a later report.
+        if(!s || s.invalid || p.edits[date] || a.join()!==s.a.join()) p.edits[date]=a
         p.reasons??={}
         p.reasons[date]=reason
         delete p.approvals[date]
-      })
+        markReviewed(p,date)
+      },'Save',s?.pendingLate?'Save to mark this arrival reviewed. The attendance code remains unless you approve an exception.':'')
     } else {
       if(pinRequired&&!db.pin) return toast('A supervisor must set the site PIN first.')
       ask((p.approvals[date]?'Revoke exception · ':'Approve exception · ')+title,[['Manager or supervisor name'],password],async(name,pin)=>{
         if(!name) throw Error('Enter the approver name.')
         await supervisor(pin)
         resetVerification()
-        if(p.approvals[date]) delete p.approvals[date]
+        if(p.approvals[date]){
+          delete p.approvals[date]
+          if(p.reviewed) delete p.reviewed[date]
+        }
         else p.approvals[date]={name,at:new Date().toLocaleString('en-CA',{timeZone:'America/Vancouver',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZoneName:'short'})}
       })
     }

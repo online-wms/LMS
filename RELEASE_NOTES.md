@@ -1,25 +1,21 @@
-# Online LMS v2.2.12 release notes
+# Online LMS v2.2.13 release notes
 
 January 1, 2027
 
-Refresh LMS and open **Shift Plan**. Choose a shift that has not started to enter training sessions and security coverage.
+Refresh LMS and open **Clock reports**. Select the site, agency and week. Earlier saved weeks are available under **Week starting Monday**.
 
-## Schedule multiple training sessions
+## Review late arrivals
 
-Use **+ Training** below the table to add a row for each session. Choose IC, Receiving, Picking, Shipping or PIT Training. Each row uses Person as the unit and 0.12 UPH.
+Turn on **Needs review only** to see unresolved late arrivals alongside punch errors and schedule conflicts. For example, a clock-in at 08:37 for an 08:30 start shows **7 min late**. Check whether the scheduled start came from a shift plan, a manual confirmation or an estimate.
 
-Enter the number of trainees in **Volume**. Use **+ Associate** to add names and start times. If one person attends two sessions in the same shift, both sessions keep their hours and the person counts once toward assigned headcount.
+- **Review** opens the shift. Check the punches and schedule, then select **Save**. This clears the pending review and keeps the attendance code if the arrival was late.
+- **Approve exception** waives the attendance code for the shift. Revoking approval returns a late arrival to review.
+- Clear **Needs review only** to see reviewed and approved shifts. Changed punches or a revised schedule can reopen a review.
 
-## Add security guards
+A late arrival with valid punches keeps its paid hours and can appear in a final timesheet. Unresolved punch errors and conflicting schedules still require a draft export. Draft totals exclude those unresolved hours.
 
-The **Security** row sits between Training and Special Tasks. Select **+ Guard** for each guard and enter a name and 24-hour start time, such as 23:30.
+## Export corrected Excel timesheets
 
-Enter the number of guards in **Volume**. At 0.1 UPH, one guard represents 10 planned hours. If actual hours are 12, the gap is −2 hours. Save the plan before the shift starts.
+Start and end times now display in 24-hour format across all seven days in both draft and final timesheets. An 08:30 start that previously displayed as 0 now shows 08:30. Breaks remain in minutes and paid hours remain decimal numbers.
 
-## When a plan is read-only
-
-A message shows when the shift started. Choose a different date or shift, or select **Open next available date** to open the next unused future date for the same site and shift. Started plans retain their original rows.
-
-## Attendance upload reminder
-
-In **Clock reports**, select **Upload Standard Report** to add daily, multi-day or weekly files in any order. Blank cells preserve saved punches. Review the prompt before replacing conflicting punches for the same person and date.
+**Export the affected weeks again** to get the corrected formatting. Previously downloaded files stay unchanged.

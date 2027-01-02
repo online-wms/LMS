@@ -53,7 +53,7 @@ export function stats(index,from,to,confirmed={}){
     }
     if(!records.length) continue
     const codes=records.filter(x=>x.policy.code&&!x.review)
-    const review=records.filter(x=>x.review).length
+    const review=records.filter(x=>x.review || x.s?.pendingLate).length
     const hours=records.reduce((n,x)=>n+(x.s?.hours||0),0)
     let streak=0
     let month=to.slice(0,7)
