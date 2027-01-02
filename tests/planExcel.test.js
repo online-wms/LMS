@@ -91,3 +91,28 @@ test('updated structure adds training rows and guards without requiring a Securi
   expect([s.E23.v,s.F23.v,s.H23.v,s.J23.v]).toEqual(['Person',.1,10,-2])
   expect([s.K23.v,s.L23.w,s.K24.v,s.L24.w]).toEqual(['Guard One','23:00','Guard Two','00:30'])
 })
+
+test.each([1,2])('Security matches standard styles without changing permissions or values in plan v%i',planVersion=>{
+  const base={group:'Special Tasks',process:' SECURITY ',unit:'PERSON',uph:.083,volume:1,
+    assignments:[{name:'GUARD',sos:'08:00'},{name:'Second guard',sos:'14:45'}]}
+  const tasks=[newPlan()[13],base,{group:'Security',unit:'Person',uph:.1,assignments:[{name:'Guard',sos:'00:30'}]},
+    {...base,process:'Security camera repair'}]
+  const original=structuredClone(tasks)
+  const exportFor=date=>planExcel({site:'CAL01',date,shift:'Day',startTime:'08:00',tasks,planVersion})
+  const bytes=exportFor('2099-01-01')
+  const s=read(bytes,{type:'array',cellStyles:true}).Sheets['Shift Plan']
+  const grey=s.C4.s.fgColor.rgb
+  expect(grey).toBe('D7DDE0')
+  for(const k of ['C5','D5','E5','F5','K5','L5','K6','L6','E7','F7','K7','L7']) expect(s[k].s.fgColor.rgb).toBe(grey)
+  expect([s.C8.s.fgColor.rgb,s.K8.s.fgColor.rgb,s.G5.s.fgColor.rgb]).toEqual(['FFFFFF','FFFF00','FFFFFF'])
+  expect([s.F5.v,s.L5.w,s.L6.w,s.L7.w]).toEqual([.083,'08:00','14:45','00:30'])
+  expect(s.H5.v).toBeCloseTo(1/.083)
+  const styles=data=>new TextDecoder().decode(CFB.find(CFB.read(new Uint8Array(data),{type:'array'}),'styles.xml').content)
+  const formats=styles(bytes).split('<cellXfs')[1].split('</cellXfs>')[0].match(/<xf [^>]+>[\s\S]*?<\/xf>/g)
+  for(const id of [16,17]){
+    expect(formats[id-1]).toContain('fontId="0" fillId="3"')
+    expect(formats[id-1]).toContain('locked="0"')
+  }
+  expect(styles(exportFor('2020-01-01'))).not.toContain('locked="0"')
+  expect(tasks).toEqual(original)
+})

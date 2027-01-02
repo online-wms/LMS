@@ -3,7 +3,7 @@ import {assignmentKey,processActuals} from './planMatch.js'
 import {plus,time} from './clock.js'
 import {started,deviceMinute,siteMinute} from '../electron/shiftTime.mjs'
 import {planExcel} from './planExcel.js'
-import {decimalText,validDecimal,calculate,newPlan,trainingRow,withSecurity,savePlan,training,legacyTraining,verifyPlanPin} from './plan.js'
+import {decimalText,validDecimal,calculate,newPlan,trainingRow,isSecurityRow,withSecurity,savePlan,training,legacyTraining,verifyPlanPin} from './plan.js'
 import {workforce} from './agencies.js'
 import {isProduction} from './exclusions.js'
 import customers from './customers.json'
@@ -87,7 +87,7 @@ export function planView(state,html) {
   const labels=legacy ? legacyLabels : currentLabels
   return `<div id="planner">
     <div class="page-title"><div><p>${escape(site)} · OPERATIONS</p><h1>Shift Plan</h1>
-    <span>Save before the start time ${online ? 'at this site' : 'on this device'}. The entire plan locks when the shift starts. Grey standards require a supervisor PIN.${legacy ? ' EoS comes from clock reports. +1 means next day.' : ''}</span></div>
+    <span>Save before the start time ${online ? 'at this site' : 'on this device'}. The entire plan locks when the shift starts. Locked standards require a supervisor PIN.${legacy ? ' EoS comes from clock reports. +1 means next day.' : ''}</span></div>
     </div>
     <article class="panel">
       <div class="plan-bar">
@@ -292,15 +292,16 @@ export function bindPlan(state,persist,render,toast,applyShared) {
             ${options.map(v=>`<option ${v===r.process?'selected':''}>${escape(v)}</option>`).join('')}
             ${actions}</select></td>`
         }
-        const standard=!custom && ['process','sub','unit','uph'].includes(k)
+        const detail=['process','sub','unit','uph'].includes(k)
+        const standard=!custom && detail
         const numeric=['volume','actual','uph'].includes(k)
-        return `<td class="${standard?'standard':''}"><input ${attr} ${standard&&!unlocked?'readonly tabindex="-1"':''} ${numeric?'type="text" inputmode="decimal" autocomplete="off" spellcheck="false"':''} value="${value}"></td>`
+        return `<td class="${standard?'standard':detail?'task-detail':''}"><input ${attr} ${standard&&!unlocked?'readonly tabindex="-1"':''} ${numeric?'type="text" inputmode="decimal" autocomplete="off" spellcheck="false"':''} value="${value}"></td>`
       }).join('')
       const grouped=!legacy && ['IB','IC','OB'].includes(r.group)
       if(grouped && rows[i-1]?.group===r.group) return `<tr>${fields}</tr>`
       let span=1
       while(grouped && rows[i+span]?.group===r.group) span++
-      return `<tr><td class="standard function" rowspan="${span}">${escape(r.group)} ${remove?'<button type="button" aria-label="Remove row" data-remove="'+i+'">×</button>':''}</td>${fields}</tr>`
+      return `<tr class="${isSecurityRow(r)?'security-row':''}"><td class="standard function" rowspan="${span}">${escape(r.group)} ${remove?'<button type="button" aria-label="Remove row" data-remove="'+i+'">×</button>':''}</td>${fields}</tr>`
     }).join('')
     sizeNotes()
     find('#unlock').textContent=unlocked?'Lock standards':'Unlock standards'
@@ -360,7 +361,10 @@ export function bindPlan(state,persist,render,toast,applyShared) {
     const number=el.inputMode==='decimal'
     const value=number ? decimalText(el.value) : el.value
     if(number) el.setAttribute('aria-invalid',String(value!=='' && !validDecimal(value)))
-    rows[el.closest('tr').sectionRowIndex][key]=value
+    const tr=el.closest('tr')
+    const task=rows[tr.sectionRowIndex]
+    task[key]=value
+    if(key==='process') tr.classList.toggle('security-row',isSecurityRow(task))
     if(noteFields.includes(key)) sizeNotes()
     dirty()
     update()

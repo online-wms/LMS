@@ -2,14 +2,14 @@ import {assignmentKey,processActuals} from './planMatch.js'
 import {started} from '../electron/shiftTime.mjs'
 import {CFB,utils,write} from 'xlsx/xlsx.mjs'
 import {shiftNameKey} from './shiftNames.js'
-import {calculate} from './plan.js'
+import {calculate,isSecurityRow} from './plan.js'
 
 const titles=['Function','Process','Sub-Process','Unit','UPH','Volume','Hours','Actual','Gap','Associates','SoS','EoS','Notes (By Site)','Admin Notes','Notes']
 const numeric=v=>v==='' || v==null?'':Number(v)
 const formula=(f,v)=>({t:'n',f,v})
 const colors=['123D45','D7DDE0','FFFFFF','CDEDE5','FFFF00']
 const fills=colors.map(c=>`<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('')
-const formats=[[0,1,0],[1,0,0],[2,0,0],[1,0,164],[3,2,0],[3,2,164],[4,2,0],[4,0,0],[4,0,169],[3,0,169],[3,0,165],[3,0,166],[3,0,167],[3,2,168],[4,2,168]]
+const formats=[[0,1,0],[1,0,0],[2,0,0],[1,0,164],[3,2,0],[3,2,164],[4,2,0],[4,0,0],[4,0,169],[3,0,169],[3,0,165],[3,0,166],[3,0,167],[3,2,168],[4,2,168],[1,0,0,true],[1,0,169,true]]
 const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="6"><numFmt numFmtId="169" formatCode="hh:mm"/><numFmt numFmtId="164" formatCode="0.0;[Red](0.0);0.0"/><numFmt numFmtId="165" formatCode='hh:mm" +1"'/><numFmt numFmtId="166" formatCode='hh:mm" Review"'/><numFmt numFmtId="167" formatCode='hh:mm" +1 Review"'/><numFmt numFmtId="168" formatCode="0.00"/></numFmts>
@@ -17,7 +17,7 @@ const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills}</fills>
 <borders count="2"><border/><border><bottom style="thin"><color rgb="FFB5CACC"/></bottom></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="16"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${formats.map(([color,font,num])=>`<xf numFmtId="${num}" fontId="${font}" fillId="${color+2}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyNumberFormat="1" applyProtection="1"><alignment vertical="center" wrapText="1"/><protection locked="${color===2 || (color===4 && !font)?0:1}"/></xf>`).join('')}</cellXfs>
+<cellXfs count="${formats.length+1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${formats.map(([color,font,num,editable])=>`<xf numFmtId="${num}" fontId="${font}" fillId="${color+2}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1" applyNumberFormat="1" applyProtection="1"><alignment vertical="center" wrapText="1"/><protection locked="${editable || color===2 || (color===4 && !font)?0:1}"/></xf>`).join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
 
 export function planExcel({site,date,shift,startTime,tasks,planVersion},ends=new Map()) {
@@ -27,7 +27,7 @@ export function planExcel({site,date,shift,startTime,tasks,planVersion},ends=new
   const clocked=tasks.some(r=>r.clockInfo)
   const totals=calculate(tasks)
   if(totals.error) throw Error(totals.error)
-  const lines=[],groups=[],computed=[],endStyles=[],merges=current?['B1:N1','B2:N2']:['B1:P1','B2:P2']
+  const lines=[],groups=[],security=[],computed=[],endStyles=[],merges=current?['B1:N1','B2:N2']:['B1:P1','B2:P2']
   const seen=new Set()
   tasks.forEach((r,i)=>{
     const n=lines.length+4
@@ -56,6 +56,7 @@ export function planExcel({site,date,shift,startTime,tasks,planVersion},ends=new
       seen.add(key)
       lines.push(row)
       groups.push(r.group)
+      security.push(isSecurityRow(r))
       computed.push(r.clockInfo)
     })
     if(people.length>1) for(const c of (current?'CDEFGHIJMN':'BCDEFGHIJNOP')) merges.push(c+n+':'+c+(n+people.length-1))
@@ -113,7 +114,9 @@ export function planExcel({site,date,shift,startTime,tasks,planVersion},ends=new
       const xml=new TextDecoder().decode(content).replace(/<c r="([A-P])(\d+)"/g,(tag,col,num)=>{
         const n=Number(num)
         let style=1
-        if(n>=3 && n<=end && 'KL'.includes(col)) style=n===3?7:col==='K'?8:9
+        if(security[n-4] && 'KL'.includes(col)) style=col==='K'?16:17
+        else if(security[n-4] && groups[n-4]==='Special Tasks' && 'CDEF'.includes(col)) style=16
+        else if(n>=3 && n<=end && 'KL'.includes(col)) style=n===3?7:col==='K'?8:9
         else if(!current && n>=4 && n<=end && col==='M') style=endStyles[n-4]
         else if(n>=4 && n<=end && col==='I' && computed[n-4]) style=computed[n-4].pending?15:14
         else if(n===2) style=5

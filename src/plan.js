@@ -10,6 +10,10 @@ export async function verifyPlanPin(pin) {
   return await digest(pin,'lms-plan-v1') === '250-8-107-164-163-232-38-12-198-164-8-68-157-73-253-96-147-80-30-222-214-152-221-52-143-113-135-98-24-113-238-212'
 }
 
+// Older plans recorded security coverage as a manually named special task.
+export const isSecurityRow=row=>row.group==='Security' ||
+  (row.group==='Special Tasks' && /^security(?:\s+(?:guards?|shift))?$/i.test(String(row.process??'').trim()))
+
 export const trainingRow=()=>({group:'Training',unit:'Person',uph:0.12})
 export function withSecurity(rows){
   if(rows.some(r=>r.group==='Security')) return rows

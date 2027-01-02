@@ -185,7 +185,12 @@ td { padding:13px 15px; border-top:1px solid rgba(38,68,74,.7); color:#c9d8d6; f
 #planner th:nth-child(3),#planner th:nth-child(4){width:122px}
 #planner th:nth-child(n+5):nth-child(-n+9){width:68px;text-align:right}
 #planner td{padding:0;background:white;border:solid #c2cbd0;border-width:0 1px 1px 0;color:#15232c}
-#planner td.standard{background:#dce1e4}
+#planner td.standard,
+#planner .security-row td.task-detail,
+#planner .security-row td.assign .slot{background:#dce1e4;color:#15232c}
+#planner .security-row td.assign .slot{border-color:#c2cbd0}
+#planner .security-row td.assign .slot input{font:inherit;color:inherit}
+#planner .security-row td.assign .slot input[data-field=sos]{font-variant-numeric:tabular-nums}
 #planner td.plan-note{vertical-align:top;white-space:normal}
 #planner .plan-note textarea{display:block;box-sizing:border-box;width:100%;min-height:36px;padding:8px 6px;border:0;border-radius:0;color:#15232c;background:white;font:inherit;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
 #planner .plan-note textarea:disabled{opacity:1}
